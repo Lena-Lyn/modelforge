@@ -53,6 +53,8 @@ Optional extras: `bash scripts/bootstrap.sh --extra mlx` or `bash scripts/bootst
 
 ### Prompt You Can Paste Into an AI Coding Assistant
 
+This repository also ships [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md), and [`.agents/skills/modelforge/SKILL.md`](.agents/skills/modelforge/SKILL.md), so coding assistants that support those conventions discover the workflow automatically after cloning.
+
 ```text
 Clone https://github.com/Lena-Lyn/modelforge.git, run `bash scripts/bootstrap.sh` (or `scripts/bootstrap.ps1` on Windows), run `uv run mf run-all --model <path-to-my-hf-model> --hardware rtx5090_sm120,m3_ultra_80c --out-dir ./runs/my-model --lang en`, then run `uv run mf verify --dossier ./runs/my-model/dossier.json --model <path-to-my-hf-model>` and summarize which sections are offline estimates vs live measurements.
 ```

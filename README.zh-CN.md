@@ -53,6 +53,8 @@ powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
 
 ### 可直接发给 AI 编程助手的部署指令
 
+本仓库已内置 [`AGENTS.md`](AGENTS.md)、[`CLAUDE.md`](CLAUDE.md) 与 [`.agents/skills/modelforge/SKILL.md`](.agents/skills/modelforge/SKILL.md)，支持这些规范的 AI 编程助手克隆后会自动识别工具用法与核查规则。
+
 ```text
 请克隆 https://github.com/Lena-Lyn/modelforge.git，执行 `bash scripts/bootstrap.sh`（Windows 执行 `scripts/bootstrap.ps1`），然后运行 `uv run mf run-all --model <我的模型目录> --hardware rtx5090_sm120,m3_ultra_80c --out-dir ./runs/my-model --lang zh`，再用 `uv run mf verify --dossier ./runs/my-model/dossier.json --model <我的模型目录>` 做完整性核查，并明确区分哪些结果是离线估算、哪些是实机测量。
 ```
