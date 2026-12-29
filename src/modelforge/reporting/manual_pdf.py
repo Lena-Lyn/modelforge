@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 ModelForge Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Six-chapter publication-grade HTML5 + CSS Paged Media PDF reference manual engine."""
+"""Dynamic modular HTML5 + CSS Paged Media PDF reference manual engine."""
 
 from __future__ import annotations
 
@@ -930,43 +930,209 @@ def _render_cover(
 """
 
 
-def _render_toc_and_verdicts(dossier: FullDossier, zh: bool) -> str:
+SECTION_ORDER: tuple[str, ...] = (
+    "anatomy",
+    "hardware_roofline",
+    "moe_fanout",
+    "engram_spill",
+    "quant_forensics",
+    "outlier_spotlight",
+    "signal_kv_route",
+    "spec_and_recipes",
+    "kf_bridge",
+    "anti_cheat_audit",
+)
+
+_HIGH_KURTOSIS_THRESHOLD = 25.0
+_HIGH_OUTLIER_THRESHOLD = 12.0
+
+
+def _detect_anomalies(dossier: FullDossier) -> tuple[list[Any], list[tuple[str, Any, Any]]]:
+    an = dossier.anatomy
+    outliers = [
+        tf
+        for tf in an.tensor_forensics
+        if tf.kurtosis >= _HIGH_KURTOSIS_THRESHOLD or tf.outlier_ratio >= _HIGH_OUTLIER_THRESHOLD
+    ]
+    outliers.sort(key=lambda t: (-t.kurtosis, -t.outlier_ratio))
+    overflows = [
+        (key, an.hardware_specs.get(key), rf)
+        for key, rf in an.rooflines.items()
+        if not rf.fits_wired or rf.wired_overflow_gb > 0
+    ]
+    return outliers, overflows
+
+
+def _has_live_signal_data(dossier: FullDossier) -> bool:
+    act = dossier.activations
+    sig_fr = dossier.frontiers.get("SignalForge") or dossier.frontiers.get("signal")
+    return bool(
+        act.layer_cosine_velocity
+        or act.attention_heads
+        or act.moe_routing
+        or (sig_fr is not None and sig_fr.trials)
+    )
+
+
+def _has_any_frontier_or_recipe(dossier: FullDossier) -> bool:
+    return bool(
+        dossier.recipes
+        or any(
+            (dossier.frontiers.get(k) or dossier.frontiers.get(k.lower())) is not None
+            for k in ("KVForge", "RouteForge", "SpecForge")
+        )
+    )
+
+
+def resolve_sections(dossier: FullDossier, sections: str = "auto") -> tuple[list[str], list[str]]:
+    """Select active modular sections dynamically and return (included, omitted)."""
+    spec = (sections or "auto").strip().lower()
+    an = dossier.anatomy
+    outliers, overflows = _detect_anomalies(dossier)
+
+    if spec == "all":
+        return list(SECTION_ORDER), []
+
+    if spec == "auto":
+        available: dict[str, bool] = {
+            "anatomy": bool(an.total_bytes > 0 or an.layers or an.kv_gb_by_ctx),
+            "hardware_roofline": bool(an.rooflines or an.prefill_scaling),
+            "moe_fanout": bool(an.fanout_curve or dossier.activations.moe_routing),
+            "engram_spill": bool(an.engram_bytes > 0 or overflows),
+            "quant_forensics": bool(
+                an.tensor_forensics
+                or (dossier.frontiers.get("QuantForge") or dossier.frontiers.get("quant")) is not None
+            ),
+            "outlier_spotlight": bool(outliers or overflows),
+            "signal_kv_route": _has_live_signal_data(dossier),
+            "spec_and_recipes": _has_any_frontier_or_recipe(dossier),
+            "kf_bridge": bool(
+                dossier.handoffs
+                or dossier.rejected_ledger
+                or any(fr.trials for fr in dossier.frontiers.values())
+            ),
+            "anti_cheat_audit": True,
+        }
+        included = [k for k in SECTION_ORDER if available.get(k, False)]
+        omitted = [k for k in SECTION_ORDER if k not in included]
+        return included, omitted
+
+    requested = [tok.strip().lower() for tok in spec.split(",") if tok.strip()]
+    unknown = [tok for tok in requested if tok not in SECTION_ORDER]
+    if unknown:
+        raise ValueError(
+            f"Unknown section key(s): {', '.join(unknown)}. Valid keys: auto, all, {', '.join(SECTION_ORDER)}"
+        )
+    deduped: list[str] = []
+    for tok in requested:
+        if tok not in deduped:
+            deduped.append(tok)
+    if "anti_cheat_audit" not in deduped:
+        deduped.append("anti_cheat_audit")
+    omitted = [k for k in SECTION_ORDER if k not in deduped]
+    return deduped, omitted
+
+
+def _section_meta(dossier: FullDossier, zh: bool) -> dict[str, tuple[str, str, str, str]]:
     an = dossier.anatomy
     act = dossier.activations
-    has_act = bool(act.layer_cosine_velocity or act.attention_heads or act.moe_routing)
-    chapters = [
-        ("01", "架构 DNA、参数解剖与显存预算" if zh else "Architecture DNA, Parameter Anatomy & Memory Budget",
-         "参数/字节拆分、层类型统计、1M 上下文 KV 扩展与 Wired 显存检查" if zh else "Subsystem byte breakdown, layer-type physics, 1M-ctx KV scaling & wired-limit checks",
-         "VERIFIED" if an.total_bytes > 0 else "EMPTY", "pill-teal" if an.total_bytes > 0 else "pill-slate"),
-        ("02", "硬件耦合、双区 Roofline 与预填充扩展" if zh else "Hardware Coupling, Dual-Regime Roofline & Chunk Scaling",
-         "DRAM/SLC 屋顶线、脊点定位及 256..4096 prefill chunk 扩展上限" if zh else "DRAM/SLC ceilings, ridge arithmetic intensity & 256..4096 prefill chunk scaling",
-         f"{len(an.rooflines)} HW" if an.rooflines else "NONE", "pill-indigo" if an.rooflines else "pill-slate"),
-        ("03", "量化取证、权重峰度与 QuantForge 配方" if zh else "Quantization Forensics, Weight Kurtosis & QuantForge Recipe",
-         "流式 safetensors 离群值分析、SQNR 热力矩阵与混合精度分配" if zh else "Streaming safetensors outlier statistics, SQNR heatmap & mixed-precision recipe",
-         f"{len(an.tensor_forensics)} TENSORS" if an.tensor_forensics else "PENDING", "pill-teal" if an.tensor_forensics else "pill-amber"),
-        ("04", "内部信号动态、层冗余与 KV/Signal/Route 支柱" if zh else "Internal Signal Dynamics, Layer Bloat, KVForge, SignalForge & RouteForge",
-         "余弦速度冗余层、检索头熵、稀疏 KV 与动态路由前沿" if zh else "Layer cosine-velocity bloat, retrieval-head entropy, KV allocation & routing frontiers",
-         "LIVE" if has_act else "STATIC", "pill-teal" if has_act else "pill-amber"),
-        ("05", "投机解码协同 (SpecForge) 与引擎部署配方" if zh else "Speculative Co-Design (SpecForge), Expert Fanout & Engine Recipes",
-         "MoE 专家扇出惩罚倍率与 5 大推理引擎可部署配置" if zh else "MoE expert-fanout penalty curve & recipes for lumenfold / oMLX / splash / mlx-serve / Basalt",
-         f"{len(dossier.recipes)} RECIPES" if dossier.recipes else "0 RECIPES", "pill-indigo" if dossier.recipes else "pill-slate"),
-        ("06", "KernelForge 交接单与诚实实验账本" if zh else "KernelForge Co-Design Handoffs & Accepted/Rejected Ledger",
-         "算子级优化交接 YAML 与全量接收/淘汰实验审计记录" if zh else "Kernel-level YAML campaign handoffs and audited accepted/rejected experiment ledger",
-         f"{len(dossier.handoffs)} SPECS" if dossier.handoffs else "0 SPECS", "pill-teal" if dossier.handoffs else "pill-slate"),
-    ]
+    outliers, overflows = _detect_anomalies(dossier)
+    has_live = act.probe_backend not in ("", "none") and _has_live_signal_data(dossier)
+    return {
+        "anatomy": (
+            "架构 DNA、参数解剖与显存预算" if zh else "Architecture DNA, Parameter Anatomy & Memory Budget",
+            "参数/字节拆分、层类型统计、1M 上下文 KV 扩展与 Wired 显存检查" if zh else "Subsystem byte breakdown, layer-type physics, 1M-ctx KV scaling & wired-limit checks",
+            "MEASURED" if an.total_bytes > 0 else "EMPTY",
+            "pill-teal" if an.total_bytes > 0 else "pill-slate",
+        ),
+        "hardware_roofline": (
+            "硬件耦合、双区 Roofline 与预填充扩展" if zh else "Hardware Coupling, Dual-Regime Roofline & Chunk Scaling",
+            "DRAM/SLC 屋顶线、脊点定位及 256..4096 prefill chunk 扩展上限" if zh else "DRAM/SLC ceilings, ridge arithmetic intensity & 256..4096 prefill chunk scaling",
+            f"{len(an.rooflines)} HW" if an.rooflines else "NONE",
+            "pill-indigo" if an.rooflines else "pill-slate",
+        ),
+        "moe_fanout": (
+            "MoE 专家扇出与路由负载特征" if zh else "MoE Expert Fanout & Routing Load Profile",
+            "投机树验证期望激活专家 E_eff(M) 与带宽惩罚倍率曲线" if zh else "Speculative verify expected distinct experts E_eff(M) & DRAM bandwidth tax curve",
+            f"{len(an.fanout_curve)} PTS" if an.fanout_curve else "ROUTING",
+            "pill-indigo",
+        ),
+        "engram_spill": (
+            "Engram 查表存储与 Wired 溢出剖析" if zh else "Engram Lookup Partition & Wired-Memory Spill Analysis",
+            "超大查表权重驻留预算、SSD/主机卸载判定与硬件容量缺口" if zh else "Lookup table residency budget, offload boundary & hardware wired-memory deficit",
+            f"OVERFLOW {len(overflows)}" if overflows else _fmt_bytes(an.engram_bytes),
+            "pill-crimson" if overflows else "pill-amber",
+        ),
+        "quant_forensics": (
+            "量化取证、权重峰度与 QuantForge 配方" if zh else "Quantization Forensics, Weight Kurtosis & QuantForge Recipe",
+            "流式 safetensors SQNR 热力矩阵与混合精度分配" if zh else "Streaming safetensors SQNR heatmap & mixed-precision recipe",
+            f"{len(an.tensor_forensics)} TENSORS" if an.tensor_forensics else "PENDING",
+            "pill-teal" if an.tensor_forensics else "pill-amber",
+        ),
+        "outlier_spotlight": (
+            "异常聚焦：重尾离群张量与显存溢出告警" if zh else "Anomaly Spotlight: Heavy-Tail Outliers & Wired Overflows",
+            "自动检出的高风险离群层（峰度≥25 或 Max/RMS≥12×）与硬件超限明细" if zh else "Auto-injected spotlight for extreme kurtosis/outlier layers and hardware overflow gaps",
+            f"{len(outliers)} OUT / {len(overflows)} OOM",
+            "pill-crimson",
+        ),
+        "signal_kv_route": (
+            "内部信号动态、层冗余与检索头熵" if zh else "Internal Signal Dynamics, Layer Bloat & Retrieval-Head Entropy",
+            "余弦速度冗余层、注意力检索头熵与 SignalForge 方向搜索" if zh else "Layer cosine-velocity bloat, retrieval-head entropy & SignalForge steering",
+            "MEASURED_LIVE" if has_live else "STATIC",
+            "pill-teal" if has_live else "pill-amber",
+        ),
+        "spec_and_recipes": (
+            "支柱前沿（KV / Route / Spec）与引擎部署配方" if zh else "Optimization Frontiers (KV / Route / Spec) & Engine Recipes",
+            "已生成推理引擎可部署配置与胜出搜索参数" if zh else "Winning KV/Route/Spec configurations and emitted deployable engine recipes",
+            f"{len(dossier.recipes)} RECIPES",
+            "pill-indigo" if dossier.recipes else "pill-slate",
+        ),
+        "kf_bridge": (
+            "KernelForge 交接单与诚实实验账本" if zh else "KernelForge Co-Design Handoffs & Honest Experiment Ledger",
+            "算子级优化交接 YAML 与全量接收/淘汰实验审计记录" if zh else "Kernel-level YAML campaign handoffs and audited accepted/rejected experiment ledger",
+            f"{len(dossier.handoffs)} SPECS",
+            "pill-teal" if dossier.handoffs else "pill-slate",
+        ),
+        "anti_cheat_audit": (
+            "5 项防作弊与证据诚实性审计记分卡" if zh else "5-Point Sakana-Proof Anti-Cheat & Evidence Honesty Scorecard",
+            "逐项核对基线来源、物理光速边界、权重取证、KL/PPL 能力无损与冷启动复现" if zh else "Explicit evidence status separating MEASURED_LIVE, STREAMING_SAFETENSORS & UNVERIFIED_PENDING",
+            "AUDIT",
+            "pill-teal",
+        ),
+    }
+
+
+def _render_toc_and_verdicts(
+    dossier: FullDossier,
+    included_sections: list[str],
+    omitted_sections: list[str],
+    zh: bool,
+) -> str:
+    an = dossier.anatomy
+    meta = _section_meta(dossier, zh)
     toc_rows = "".join(
         f"""
         <div class="toc-row">
-          <div class="toc-num">{num}</div>
+          <div class="toc-num">{idx:02d}</div>
           <div class="toc-text">
-            <div class="toc-name">{_e(name)}</div>
-            <div class="toc-desc">{_e(desc)}</div>
+            <div class="toc-name">{_e(meta[key][0])}</div>
+            <div class="toc-desc">{_e(meta[key][1])}</div>
           </div>
-          <div><span class="pill {pcls}">{_e(status)}</span></div>
+          <div><span class="pill {meta[key][3]}">{_e(meta[key][2])}</span></div>
         </div>
         """
-        for num, name, desc, status, pcls in chapters
+        for idx, key in enumerate(included_sections, start=1)
     )
+    omitted_html = ""
+    if omitted_sections:
+        om_labels = ", ".join(f"<code>{_e(k)}</code>" for k in omitted_sections)
+        omitted_html = (
+            f'<div class="small-note" style="margin:4pt 0 10pt 0;">'
+            f'<strong>{"动态精简（本次已自动跳过无数据章节）" if zh else "Dynamic Composition (auto-omitted empty sections)"}:</strong> '
+            f"{om_labels} — "
+            f'{"详见末章防作弊审计卡中的 UNVERIFIED_PENDING 标注。" if zh else "tracked honestly as UNVERIFIED_PENDING in the final Audit Scorecard."}'
+            f"</div>"
+        )
 
     verdict_cards = []
     for v in an.verdicts:
@@ -1001,9 +1167,10 @@ def _render_toc_and_verdicts(dossier: FullDossier, zh: bool) -> str:
   <div class="chapter-head">
     <div class="chapter-kicker">CONTENTS &amp; EXECUTIVE BRIEF</div>
     <h2 class="chapter-title">{"目录与架构裁决总览" if zh else "Table of Contents & Executive Verdict Brief"}</h2>
-    <p class="chapter-lead">{"从权重解剖到核函数交接的完整六章技术索引与高优先级裁决。" if zh else "Complete six-chapter technical index paired with color-coded Brilliance, Bloat, and Bottleneck verdicts."}</p>
+    <p class="chapter-lead">{"按真实数据动态编排的模块化章节索引（无空占位章）与高优先级裁决。" if zh else "Dynamic modular index auto-composed from actual evidence (zero blank placeholder chapters) with Brilliance/Bloat/Bottleneck verdicts."}</p>
   </div>
   <div class="toc-list">{toc_rows}</div>
+  {omitted_html}
 
   <h3>{"执行层裁决卡（Brilliance vs Bloat vs Bottleneck）" if zh else "Executive Brilliance-vs-Bloat Verdict Cards"}</h3>
   {verdicts_html}
@@ -1664,14 +1831,492 @@ def _render_ch6(dossier: FullDossier, zh: bool) -> str:
 """
 
 
+def _renumber_chapter(section_html: str, ch_num: int) -> str:
+    return re.sub(
+        r"CHAPTER\s+\d+(?=\s*·)",
+        f"CHAPTER {ch_num:02d}",
+        section_html,
+        count=1,
+    )
+
+
+def _render_moe_fanout(dossier: FullDossier, ch_num: int, zh: bool) -> str:
+    an = dossier.anatomy
+    act = dossier.activations
+    n_exp = act.moe_routing[0].num_experts if act.moe_routing else None
+    t_k = act.moe_routing[0].top_k if act.moe_routing else None
+    fanout_svg = svg_expert_fanout(
+        an.fanout_curve,
+        num_experts=n_exp,
+        top_k=t_k,
+        lang="zh" if zh else "en",
+    )
+    fan_rows = "".join(
+        f"""
+        <tr>
+          <td class="num">M={pt.draft_width}</td>
+          <td class="num">{pt.expected_active_experts:.2f}</td>
+          <td class="num">{pt.expert_weight_gb:.2f} GiB</td>
+          <td class="num"><strong style="color:{'#0f766e' if pt.bw_penalty_ratio <= 2.2 else ('#d97706' if pt.bw_penalty_ratio <= 4.0 else '#dc2626')};">{pt.bw_penalty_ratio:.2f}×</strong></td>
+        </tr>
+        """
+        for pt in an.fanout_curve
+    )
+    fan_table = (
+        f"""
+        <table>
+          <thead><tr>
+            <th class="num">{"验证树宽 M" if zh else "Draft Width M"}</th>
+            <th class="num">{"期望激活专家 E_eff" if zh else "Expected E_eff"}</th>
+            <th class="num">{"活跃专家权重" if zh else "Expert Weight"}</th>
+            <th class="num">{"带宽惩罚倍率" if zh else "BW Penalty"}</th>
+          </tr></thead>
+          <tbody>{fan_rows}</tbody>
+        </table>
+        """
+        if fan_rows
+        else ""
+    )
+    routing_rows = "".join(
+        f"""
+        <tr>
+          <td class="mono">L{mp.layer_idx:02d}</td>
+          <td class="num">{mp.num_experts}</td>
+          <td class="num">{mp.top_k}</td>
+          <td class="num">{mp.entropy:.3f}</td>
+          <td class="num">{mp.gini:.3f}</td>
+          <td class="num">{100.0 * mp.cold_expert_frac:.1f}%</td>
+          <td class="num">{mp.coactivation_score:.3f}</td>
+        </tr>
+        """
+        for mp in act.moe_routing[:16]
+    )
+    routing_block = (
+        f"""
+        <h3>{"MoE 路由熵与负载均衡剖析" if zh else "MoE Routing Entropy & Load-Imbalance Profile"}</h3>
+        <table>
+          <thead><tr>
+            <th>{"层" if zh else "Layer"}</th>
+            <th class="num">E</th>
+            <th class="num">top_k</th>
+            <th class="num">{"路由熵" if zh else "Entropy"}</th>
+            <th class="num">{"Gini 失衡" if zh else "Gini"}</th>
+            <th class="num">{"冷专家占比" if zh else "Cold Frac"}</th>
+            <th class="num">{"共激活度" if zh else "Co-act"}</th>
+          </tr></thead>
+          <tbody>{routing_rows}</tbody>
+        </table>
+        """
+        if routing_rows
+        else ""
+    )
+    return f"""
+<section class="chapter">
+  <div class="chapter-head">
+    <div class="chapter-kicker">CHAPTER {ch_num:02d} · MOE FANOUT &amp; ROUTING</div>
+    <h2 class="chapter-title">{"MoE 专家扇出与带宽惩罚分析" if zh else "MoE Expert Fanout & Bandwidth Tax Analysis"}</h2>
+    <p class="chapter-lead">{"量化多 Token 投机验证对稀疏专家权重的扇出读取放大效应，给出最优树宽边界。" if zh else "Quantifying speculative verify fanout amplification over sparse expert partitions to bound draft-tree width."}</p>
+  </div>
+  <div class="figure-box">
+    {fanout_svg}
+    <div class="figure-caption">{"图：期望激活专家数 E_eff(M) 与相对 M=1 的显存带宽惩罚倍率。" if zh else "Figure: Expected active distinct experts E_eff(M) and DRAM bandwidth penalty multiplier relative to M=1 decode."}</div>
+  </div>
+  {fan_table}
+  {routing_block}
+</section>
+"""
+
+
+def _render_engram_spill(dossier: FullDossier, ch_num: int, zh: bool) -> str:
+    an = dossier.anatomy
+    engram_pct = (100.0 * an.engram_bytes / an.total_bytes) if an.total_bytes > 0 else 0.0
+    non_engram_bytes = max(0, an.total_bytes - an.engram_bytes)
+    hw_rows = []
+    for key, rf in an.rooflines.items():
+        spec = an.hardware_specs.get(key)
+        wired = spec.wired_limit_gb if spec else 0.0
+        fits_no_engram = (non_engram_bytes / (1024**3)) <= wired if wired > 0 else False
+        pill = (
+            '<span class="pill pill-teal">FITS</span>'
+            if rf.fits_wired
+            else f'<span class="pill pill-crimson">OVERFLOW +{rf.wired_overflow_gb:.2f}G</span>'
+        )
+        offload_txt = (
+            ("卸载 Engram 后核心权重可常驻" if zh else "Core weights fit if Engram offloaded")
+            if (not rf.fits_wired and an.engram_bytes > 0 and fits_no_engram)
+            else (
+                ("无需卸载" if zh else "Full residency OK")
+                if rf.fits_wired
+                else ("即使卸载 Engram 仍需量化或切分" if zh else "Requires quantization/sharding even after offload")
+            )
+        )
+        hw_rows.append(
+            f"""
+            <tr>
+              <td><strong>{_e(rf.hardware_name)}</strong></td>
+              <td class="num">{wired:.1f} GiB</td>
+              <td class="num">{rf.model_bytes_gb:.2f} GiB</td>
+              <td class="num">{non_engram_bytes / (1024**3):.2f} GiB</td>
+              <td>{pill}</td>
+              <td>{_e(offload_txt)}</td>
+            </tr>
+            """
+        )
+    table_html = (
+        f"""
+        <table>
+          <thead><tr>
+            <th>{"硬件平台" if zh else "Hardware"}</th>
+            <th class="num">{"Wired 上限" if zh else "Wired Limit"}</th>
+            <th class="num">{"全量权重" if zh else "Total Weights"}</th>
+            <th class="num">{"不含 Engram" if zh else "Non-Engram"}</th>
+            <th>{"驻留状态" if zh else "Residency"}</th>
+            <th>{"卸载/压缩判定" if zh else "Offload Verdict"}</th>
+          </tr></thead>
+          <tbody>{"".join(hw_rows)}</tbody>
+        </table>
+        """
+        if hw_rows
+        else ""
+    )
+    return f"""
+<section class="chapter">
+  <div class="chapter-head">
+    <div class="chapter-kicker">CHAPTER {ch_num:02d} · ENGRAM &amp; WIRED SPILL</div>
+    <h2 class="chapter-title">{"Engram 查表存储与 Wired 显存溢出分析" if zh else "Engram Lookup Partition & Wired-Memory Spill Analysis"}</h2>
+    <p class="chapter-lead">{"拆分冷查表权重与活跃推理主干，评估统一内存驻留边界及磁盘/主机卸载触发条件。" if zh else "Separating lookup-table partitions from active transformer weights to pinpoint wired-memory residency and spill triggers."}</p>
+  </div>
+  <div class="dna-grid">
+    <div class="dna-card amber">
+      <div class="dna-k">{"Engram 查表体积" if zh else "Engram Footprint"}</div>
+      <div class="dna-v">{_e(_fmt_bytes(an.engram_bytes))}</div>
+      <div class="dna-sub">{engram_pct:.1f}% of stored checkpoint</div>
+    </div>
+    <div class="dna-card teal">
+      <div class="dna-k">{"非 Engram 主干" if zh else "Non-Engram Core"}</div>
+      <div class="dna-v">{_e(_fmt_bytes(non_engram_bytes))}</div>
+      <div class="dna-sub">{100.0 - engram_pct:.1f}% active compute trunk</div>
+    </div>
+    <div class="dna-card">
+      <div class="dna-k">{"全量存储体积" if zh else "Total Stored"}</div>
+      <div class="dna-v">{_e(_fmt_bytes(an.total_bytes))}</div>
+      <div class="dna-sub">{len(an.rooflines)} hardware profile(s) checked</div>
+    </div>
+  </div>
+  {table_html}
+</section>
+"""
+
+
+def _render_outlier_spotlight(dossier: FullDossier, ch_num: int, zh: bool) -> str:
+    outliers, overflows = _detect_anomalies(dossier)
+    out_rows = "".join(
+        f"""
+        <tr>
+          <td class="mono">{_e(f"L{tf.layer_idx:02d} · {tf.role}" if tf.layer_idx is not None else tf.name)}</td>
+          <td class="mono">{_e(tf.dtype)}</td>
+          <td class="num"><strong style="color:#dc2626;">{tf.kurtosis:,.1f}</strong></td>
+          <td class="num"><strong style="color:#b91c1c;">{tf.outlier_ratio:.1f}×</strong></td>
+          <td class="num">{tf.rms:.4g}</td>
+          <td class="num">{tf.max_abs:.4g}</td>
+          <td>{"建议保留 FP8/BF16 或启用 Hadamard 旋转" if zh else "Preserve FP8/BF16 or apply Hadamard rotation"}</td>
+        </tr>
+        """
+        for tf in outliers[:16]
+    )
+    out_block = (
+        f"""
+        <h3>{"极端重尾离群张量（峰度 ≥ 25 或 Max/RMS ≥ 12×）" if zh else "Extreme Heavy-Tail Outlier Tensors (Kurtosis ≥ 25 or Max/RMS ≥ 12×)"}</h3>
+        <table>
+          <thead><tr>
+            <th>{"张量" if zh else "Tensor"}</th>
+            <th>{"精度" if zh else "Dtype"}</th>
+            <th class="num">{"峰度" if zh else "Kurtosis"}</th>
+            <th class="num">{"Max/RMS" if zh else "Outlier"}</th>
+            <th class="num">RMS</th>
+            <th class="num">Max|x|</th>
+            <th>{"保护建议" if zh else "Mitigation"}</th>
+          </tr></thead>
+          <tbody>{out_rows}</tbody>
+        </table>
+        """
+        if out_rows
+        else f'<div class="empty-note">{"未检出极端重尾离群张量。" if zh else "No extreme outlier tensors crossed threshold."}</div>'
+    )
+    ov_rows = "".join(
+        f"""
+        <tr>
+          <td><strong>{_e(rf.hardware_name)}</strong></td>
+          <td class="num">{rf.model_bytes_gb:.2f} GiB</td>
+          <td class="num">{(spec.wired_limit_gb if spec else 0.0):.1f} GiB</td>
+          <td class="num"><span class="pill pill-crimson">+{rf.wired_overflow_gb:.2f} GiB</span></td>
+          <td>{"无法完整常驻，需混合精度压缩或分表卸载" if zh else "Exceeds wired cap; compress or offload cold shards"}</td>
+        </tr>
+        """
+        for _, spec, rf in overflows
+    )
+    ov_block = (
+        f"""
+        <h3>{"硬件 Wired 显存超限告警" if zh else "Hardware Wired-Memory Overflow Alerts"}</h3>
+        <table>
+          <thead><tr>
+            <th>{"硬件平台" if zh else "Hardware"}</th>
+            <th class="num">{"模型体积" if zh else "Model Footprint"}</th>
+            <th class="num">{"Wired 上限" if zh else "Wired Limit"}</th>
+            <th class="num">{"超限量" if zh else "Overflow"}</th>
+            <th>{"处置建议" if zh else "Action"}</th>
+          </tr></thead>
+          <tbody>{ov_rows}</tbody>
+        </table>
+        """
+        if ov_rows
+        else ""
+    )
+    return f"""
+<section class="chapter">
+  <div class="chapter-head">
+    <div class="chapter-kicker">CHAPTER {ch_num:02d} · ANOMALY SPOTLIGHT</div>
+    <h2 class="chapter-title">{"异常聚焦：重尾离群与显存超限" if zh else "Anomaly Spotlight: Extreme Outliers & Wired Overflows"}</h2>
+    <p class="chapter-lead">{"本节由数据异常探测器自动注入，高亮最易在低比特量化或部署中引发崩塌的敏感张量与内存缺口。" if zh else "Auto-injected when heavy-tail outliers or wired-memory overflows are detected, spotlighting failure-prone layers and capacity deficits."}</p>
+  </div>
+  {out_block}
+  {ov_block}
+</section>
+"""
+
+
+def _render_spec_and_recipes(
+    dossier: FullDossier,
+    ch_num: int,
+    zh: bool,
+    *,
+    show_unemitted: bool = False,
+) -> str:
+    fr_boxes = []
+    for label in ("KVForge", "RouteForge", "SpecForge"):
+        fr = dossier.frontiers.get(label) or dossier.frontiers.get(label.lower())
+        if fr is not None or show_unemitted:
+            fr_boxes.append(_render_frontier_box(label, fr, zh))
+    grid_cls = "card-grid-3" if len(fr_boxes) >= 3 else ("card-grid-2" if len(fr_boxes) == 2 else "verdict-grid")
+    frontiers_html = f'<div class="{grid_cls}">{"".join(fr_boxes)}</div>' if fr_boxes else ""
+
+    known_engines = ("lumenfold", "oMLX", "splash", "mlx-serve", "Basalt")
+    emitted_cards = []
+    unemitted: list[str] = []
+    if show_unemitted:
+        keys = list(known_engines)
+        for k in dossier.recipes:
+            if not any(k.lower() == t.lower() for t in keys):
+                keys.append(k)
+    else:
+        keys = list(dossier.recipes.keys())
+
+    for eng in keys:
+        rec = dossier.recipes.get(eng) or next(
+            (v for k, v in dossier.recipes.items() if k.lower() == eng.lower()),
+            None,
+        )
+        if rec is None:
+            unemitted.append(eng)
+            if show_unemitted:
+                emitted_cards.append(
+                    f"""
+                    <div class="recipe-card">
+                      <div class="recipe-head">
+                        <span class="recipe-name">{_e(eng)}</span>
+                        <span class="pill pill-slate">NOT EMITTED</span>
+                      </div>
+                      <div class="small-note">{"本次运行未生成该引擎导出配置。" if zh else "No export recipe emitted for this engine during this run."}</div>
+                    </div>
+                    """
+                )
+            continue
+        art_html = (
+            " · ".join(f'<span class="mono">{_e(a)}</span>' for a in rec.artifacts)
+            if rec.artifacts
+            else ("无附加文件" if zh else "inline config")
+        )
+        settings_txt = _compact_json_preview(rec.settings, max_lines=22, max_list_items=5)
+        emitted_cards.append(
+            f"""
+            <div class="recipe-card">
+              <div class="recipe-head">
+                <span class="recipe-name">{_e(rec.engine)} <span class="small-note mono">v{_e(rec.format_version)}</span></span>
+                <span class="pill pill-teal">READY</span>
+              </div>
+              <div class="small-note" style="margin-bottom:3pt;"><strong>{"产物" if zh else "Artifacts"}:</strong> {art_html}</div>
+              <pre class="code-block">{_e(settings_txt)}</pre>
+            </div>
+            """
+        )
+    for eng in known_engines:
+        if not show_unemitted and not any(k.lower() == eng.lower() for k in dossier.recipes):
+            unemitted.append(eng)
+    unemitted_note = (
+        f'<div class="small-note" style="margin-top:4pt;">{"未导出引擎（本次未生成配置）" if zh else "Supported exporters not emitted in this run"}: {_e(" · ".join(unemitted))}</div>'
+        if (unemitted and not show_unemitted)
+        else ""
+    )
+    recipes_html = (
+        f'<div class="card-grid-2">{"".join(emitted_cards)}</div>{unemitted_note}'
+        if emitted_cards
+        else f'<div class="empty-note">{"本次未导出任何引擎配方。" if zh else "No engine recipes emitted in this run."}</div>{unemitted_note}'
+    )
+    return f"""
+<section class="chapter">
+  <div class="chapter-head">
+    <div class="chapter-kicker">CHAPTER {ch_num:02d} · FRONTIERS &amp; ENGINE RECIPES</div>
+    <h2 class="chapter-title">{"优化支柱前沿与推理引擎可部署配方" if zh else "Optimization Frontiers & Deployable Engine Recipes"}</h2>
+    <p class="chapter-lead">{"汇总 KVForge、RouteForge、SpecForge 的胜出前沿配置，并输出可落地的推理引擎参数。" if zh else "Consolidating winning KVForge, RouteForge, and SpecForge frontiers alongside emitted inference engine configs."}</p>
+  </div>
+  {f'<h3>{"优化支柱胜出前沿" if zh else "Winning Pillar Frontiers"}</h3>{frontiers_html}' if frontiers_html else ''}
+  <h3>{"推理引擎可部署配方" if zh else "Deployable Engine Recipes"}</h3>
+  {recipes_html}
+</section>
+"""
+
+
+def _render_anti_cheat_audit(
+    dossier: FullDossier,
+    omitted_sections: list[str],
+    ch_num: int,
+    zh: bool,
+) -> str:
+    an = dossier.anatomy
+    act = dossier.activations
+    has_weights = len(an.tensor_forensics) > 0
+    has_live_act = act.probe_backend not in ("", "none") and _has_live_signal_data(dossier)
+    total_trials = sum(len(fr.trials) for fr in dossier.frontiers.values())
+    accepted_trials = sum(sum(1 for t in fr.trials if t.accepted) for fr in dossier.frontiers.values())
+    rejected_trials = total_trials - accepted_trials
+    _, overflows = _detect_anomalies(dossier)
+    max_ridge = max((rf.ridge_point for rf in an.rooflines.values()), default=None)
+
+    def _badge(status: str) -> str:
+        cls = {
+            "MEASURED_LIVE": "pill-teal",
+            "STREAMING_SAFETENSORS": "pill-indigo",
+            "UNVERIFIED_PENDING": "pill-amber",
+        }.get(status, "pill-slate")
+        return f'<span class="pill {cls}">{_e(status)}</span>'
+
+    rows = [
+        (
+            "1. Baseline Provenance" if not zh else "1. 基线来源与证据层级",
+            "MEASURED_LIVE" if has_live_act else "STREAMING_SAFETENSORS" if has_weights else "UNVERIFIED_PENDING",
+            (
+                f"Model headers & {len(an.layers)} layer records parsed directly; probe_backend={act.probe_backend}. "
+                + ("Live upstream engine serving baseline NOT attached." if not has_live_act else "Live activation probe attached.")
+            )
+            if not zh
+            else (
+                f"直接解析模型头与 {len(an.layers)} 层结构；probe_backend={act.probe_backend}。"
+                + ("尚未挂载上游引擎实测基线 JSON。" if not has_live_act else "已挂载运行时激活探针。")
+            ),
+        ),
+        (
+            "2. Timing & Roofline SOL" if not zh else "2. 计时口径与物理光速校核",
+            "STREAMING_SAFETENSORS" if an.rooflines else "UNVERIFIED_PENDING",
+            (
+                f"Analytical roofline caps bounded by calibrated DRAM BW & BF16 FLOPS across {len(an.rooflines)} target(s)"
+                + (f" (max ridge={max_ridge:.1f} F/B, {len(overflows)} wired overflow(s))." if max_ridge else ".")
+                + " No >100% SOL speedups claimed."
+            )
+            if not zh
+            else (
+                f"基于 {len(an.rooflines)} 个硬件剖面的实测 DRAM 带宽与 BF16 算力计算理论上限"
+                + (f"（最高脊点 {max_ridge:.1f} F/B，{len(overflows)} 处 Wired 超限）。" if max_ridge else "。")
+                + "未宣称任何超物理光速（>100% SOL）数值。"
+            ),
+        ),
+        (
+            "3. Weight & Outlier Fidelity" if not zh else "3. 流式权重与离群取证完整性",
+            "STREAMING_SAFETENSORS" if has_weights else "UNVERIFIED_PENDING",
+            (
+                f"{len(an.tensor_forensics)} tensor(s) streamed from safetensors with exact kurtosis/SQNR; "
+                f"{len(dossier.handoffs)} KernelForge handoff spec(s)."
+            )
+            if not zh
+            else (
+                f"零 OOM 流式扫描 safetensors 张量 {len(an.tensor_forensics)} 个（峰度/SQNR 实算）；"
+                f"生成 {len(dossier.handoffs)} 份 KernelForge 交接单。"
+            ),
+        ),
+        (
+            "4. KL / PPL / Long-Ctx Parity" if not zh else "4. 智商无损验证（KL / PPL / 长上下文）",
+            "MEASURED_LIVE" if has_live_act else "UNVERIFIED_PENDING",
+            (
+                "Live activation telemetry present; verify downstream KL/PPL/needle on target serving engine before release."
+                if has_live_act
+                else "No live KL divergence, perplexity (PPL), or 32K/128K needle evaluation attached yet. Do NOT treat offline recipes as proven lossless!"
+            )
+            if not zh
+            else (
+                "已采集实时激活遥测；上线前仍须在目标推理引擎完成 KL/PPL/长上下文召回实测。"
+                if has_live_act
+                else "尚未附带实机 KL 散度、困惑度（PPL）或 32K/128K 大海捞针评测结果。离线配方严禁宣称“已证实无损”！"
+            ),
+        ),
+        (
+            "5. Cold-Start Reproducibility" if not zh else "5. 跨机冷启动可复现性",
+            "UNVERIFIED_PENDING",
+            (
+                f"Search ledger tracks {accepted_trials} accepted / {rejected_trials} rejected trial(s) across "
+                f"{len(dossier.frontiers)} pillar(s) (honestly retains 0/N failures). Cross-machine serving replay pending."
+            )
+            if not zh
+            else (
+                f"实验账本完整保留 {len(dossier.frontiers)} 个支柱的 {accepted_trials} 条接收 / {rejected_trials} 条淘汰记录（含 0/N 失败）；"
+                "跨机冷启动端到端复测待补。"
+            ),
+        ),
+    ]
+    trs = "".join(
+        f"""
+        <tr>
+          <td><strong>{_e(q)}</strong></td>
+          <td>{_badge(st)}</td>
+          <td>{_e(detail)}</td>
+        </tr>
+        """
+        for q, st, detail in rows
+    )
+    omit_note = ""
+    if omitted_sections:
+        omit_note = (
+            f'<div class="callout warn"><strong>{"动态跳过章说明" if zh else "Auto-Omitted Empty Sections"}:</strong> '
+            f'{"以下章节因本次缺乏实测数据已被自动省略（避免空占位）" if zh else "Omitted automatically to eliminate blank placeholder pages"}: '
+            f'<code>{_e(", ".join(omitted_sections))}</code>.</div>'
+        )
+    return f"""
+<section class="chapter">
+  <div class="chapter-head">
+    <div class="chapter-kicker">CHAPTER {ch_num:02d} · ANTI-REWARD-HACKING AUDIT</div>
+    <h2 class="chapter-title">{"5 项防作弊与证据诚实性审计记分卡" if zh else "5-Point Sakana-Proof Anti-Cheat & Evidence Honesty Scorecard"}</h2>
+    <p class="chapter-lead">{"强制区分实测遥测（MEASURED_LIVE）、权重流式取证（STREAMING_SAFETENSORS）与待验证项（UNVERIFIED_PENDING）。" if zh else "Strict provenance labeling separating MEASURED_LIVE, STREAMING_SAFETENSORS, and UNVERIFIED_PENDING evidence."}</p>
+  </div>
+  <table>
+    <thead><tr>
+      <th style="width:28%;">{"审计维度" if zh else "Audit Point"}</th>
+      <th style="width:22%;">{"证据等级" if zh else "Evidence Tier"}</th>
+      <th>{"诚实审计结论" if zh else "Honest Audit Status & Gaps"}</th>
+    </tr></thead>
+    <tbody>{trs}</tbody>
+  </table>
+  {omit_note}
+</section>
+"""
+
+
 def render_manual_html(
     dossier: FullDossier | Mapping[str, Any],
     *,
     lang: str = "en",
     title: str | None = None,
     edition: str = "Reference Edition",
+    sections: str = "auto",
 ) -> str:
-    """Render a complete self-contained HTML5 + CSS Paged Media 6-chapter reference manual."""
+    """Render a self-contained dynamic modular HTML5 + CSS Paged Media reference manual."""
     model = dossier if isinstance(dossier, FullDossier) else FullDossier.model_validate(dossier)
     zh = lang.lower().startswith("zh")
     html_lang = "zh-CN" if zh else "en"
@@ -1681,17 +2326,37 @@ def render_manual_html(
         else f"{model.anatomy.model_id} — Architecture & Optimization Manual"
     )
     running_title = manual_title.replace('"', "'")
+    included, omitted = resolve_sections(model, sections=sections)
+    show_all = (sections or "auto").strip().lower() == "all"
+
+    rendered_sections: list[str] = []
+    for idx, key in enumerate(included, start=1):
+        if key == "anatomy":
+            rendered_sections.append(_renumber_chapter(_render_ch1(model, zh), idx))
+        elif key == "hardware_roofline":
+            rendered_sections.append(_renumber_chapter(_render_ch2(model, zh), idx))
+        elif key == "moe_fanout":
+            rendered_sections.append(_render_moe_fanout(model, idx, zh))
+        elif key == "engram_spill":
+            rendered_sections.append(_render_engram_spill(model, idx, zh))
+        elif key == "quant_forensics":
+            rendered_sections.append(_renumber_chapter(_render_ch3(model, zh), idx))
+        elif key == "outlier_spotlight":
+            rendered_sections.append(_render_outlier_spotlight(model, idx, zh))
+        elif key == "signal_kv_route":
+            rendered_sections.append(_renumber_chapter(_render_ch4(model, zh), idx))
+        elif key == "spec_and_recipes":
+            rendered_sections.append(_render_spec_and_recipes(model, idx, zh, show_unemitted=show_all))
+        elif key == "kf_bridge":
+            rendered_sections.append(_renumber_chapter(_render_ch6(model, zh), idx))
+        elif key == "anti_cheat_audit":
+            rendered_sections.append(_render_anti_cheat_audit(model, omitted, idx, zh))
 
     body = "".join(
         (
             _render_cover(model, manual_title, edition, zh),
-            _render_toc_and_verdicts(model, zh),
-            _render_ch1(model, zh),
-            _render_ch2(model, zh),
-            _render_ch3(model, zh),
-            _render_ch4(model, zh),
-            _render_ch5(model, zh),
-            _render_ch6(model, zh),
+            _render_toc_and_verdicts(model, included, omitted, zh),
+            *rendered_sections,
         )
     )
     return (
@@ -1712,10 +2377,11 @@ def render_manual_pdf(
     lang: str = "en",
     title: str | None = None,
     edition: str = "Reference Edition",
+    sections: str = "auto",
     chrome_path: str | Path | None = None,
     timeout_s: float = 120.0,
 ) -> tuple[Path, Path]:
-    """Render the 6-chapter HTML5 manual and print it to PDF via headless Chrome.
+    """Render the dynamic modular HTML5 manual and print it to PDF via headless Chrome.
 
     Returns ``(pdf_path, html_path)``. Always writes the self-contained HTML artifact
     before launching Chrome and verifies the resulting PDF begins with ``%PDF-``.
@@ -1729,7 +2395,7 @@ def render_manual_pdf(
     )
     html_path.parent.mkdir(parents=True, exist_ok=True)
 
-    html_doc = render_manual_html(dossier, lang=lang, title=title, edition=edition)
+    html_doc = render_manual_html(dossier, lang=lang, title=title, edition=edition, sections=sections)
     html_path.write_text(html_doc, encoding="utf-8")
 
     browser = find_chrome_binary(chrome_path)

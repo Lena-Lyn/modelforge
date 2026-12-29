@@ -432,9 +432,9 @@ def test_svg_empty_and_static_only_states_are_valid_xml() -> None:
     _assert_valid_svg(svg_pareto_frontiers([]))
 
 
-def test_manual_html_has_all_six_chapters_and_bilingual_modes() -> None:
+def test_manual_html_dynamic_sections_and_bilingual_modes() -> None:
     dossier_en = _sample_dossier(include_activations=True)
-    html_en = render_manual_html(dossier_en, lang="en")
+    html_en = render_manual_html(dossier_en, lang="en", sections="auto")
     for ch in (
         "CHAPTER 01",
         "CHAPTER 02",
@@ -447,20 +447,41 @@ def test_manual_html_has_all_six_chapters_and_bilingual_modes() -> None:
     assert "BRILLIANCE" in html_en
     assert "BLOAT" in html_en
     assert "BOTTLENECK" in html_en
+    assert "ANOMALY SPOTLIGHT" in html_en
+    assert "ANTI-REWARD-HACKING AUDIT" in html_en
+    assert "MEASURED_LIVE" in html_en
+    assert "STREAMING_SAFETENSORS" in html_en
+    assert "UNVERIFIED_PENDING" in html_en
     assert "lumenfold" in html_en
     assert "oMLX" in html_en
-    assert "splash" in html_en
-    assert "mlx-serve" in html_en
-    assert "Basalt" in html_en
     assert "ACCEPTED" in html_en
     assert "REJECTED" in html_en
     assert "counter(page)" in html_en
 
+    # Auto mode omits empty signal_kv_route when activations are absent.
     dossier_zh = _sample_dossier(include_activations=False)
-    html_zh = render_manual_html(dossier_zh, lang="zh")
-    assert 'lang="zh-CN"' in html_zh
-    assert "目录与架构裁决总览" in html_zh
-    assert "静态模式" in html_zh
+    html_zh_auto = render_manual_html(dossier_zh, lang="zh", sections="auto")
+    assert 'lang="zh-CN"' in html_zh_auto
+    assert "目录与架构裁决总览" in html_zh_auto
+    assert "动态精简" in html_zh_auto
+    assert "signal_kv_route" in html_zh_auto
+    assert "内部信号动态、层冗余与检索头熵" not in html_zh_auto
+    assert "UNVERIFIED_PENDING" in html_zh_auto
+
+    # Explicit 'all' includes every section including signal_kv_route and all exporters.
+    html_all = render_manual_html(dossier_zh, lang="en", sections="all")
+    assert "splash" in html_all
+    assert "mlx-serve" in html_all
+    assert "Basalt" in html_all
+    assert "Internal Signal Dynamics" in html_all
+
+    # Explicit comma-list honors selection while always keeping anti_cheat_audit.
+    html_sub = render_manual_html(dossier_zh, lang="en", sections="anatomy,quant_forensics")
+    assert "CHAPTER 01" in html_sub
+    assert "CHAPTER 02" in html_sub
+    assert "CHAPTER 03" in html_sub
+    assert "ANTI-REWARD-HACKING AUDIT" in html_sub
+    assert "MOE FANOUT" not in html_sub
 
 
 def test_render_manual_pdf_produces_multipage_pdf(tmp_path: Path) -> None:

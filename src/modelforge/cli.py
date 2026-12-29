@@ -205,12 +205,17 @@ def _export_recipes(
     return fn(report, frontiers)
 
 
-def _render_dossier_pdf(dossier: FullDossier, out_path: Path, lang: str) -> Path:
+def _render_dossier_pdf(
+    dossier: FullDossier,
+    out_path: Path,
+    lang: str,
+    sections: str = "auto",
+) -> Path:
     fn = _load_optional_attr(
         "modelforge.reporting.manual_pdf",
         ("render_manual_pdf",),
     )
-    result = fn(dossier, out_path, lang=lang)
+    result = fn(dossier, out_path, lang=lang, sections=sections)
     pdf_path = result[0] if isinstance(result, tuple) else result
     return Path(pdf_path)
 
@@ -283,7 +288,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
     dossier_path = Path(args.dossier)
     dossier = FullDossier.model_validate_json(dossier_path.read_text(encoding="utf-8"))
     out_pdf = Path(args.out)
-    rendered = _render_dossier_pdf(dossier, out_pdf, lang=args.lang)
+    rendered = _render_dossier_pdf(dossier, out_pdf, lang=args.lang, sections=args.sections)
     print(str(rendered))
     return 0
 
@@ -359,7 +364,7 @@ def _cmd_run_all(args: argparse.Namespace) -> int:
 
     if not args.no_pdf:
         pdf_path = out_dir / "manual.pdf"
-        _render_dossier_pdf(dossier, pdf_path, lang=args.lang)
+        _render_dossier_pdf(dossier, pdf_path, lang=args.lang, sections=args.sections)
         print(str(pdf_path))
     else:
         print(str(dossier_path))
@@ -461,6 +466,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_report.add_argument("--dossier", required=True, help="Path to FullDossier JSON.")
     p_report.add_argument("--out", required=True, help="Destination PDF path.")
     p_report.add_argument("--lang", choices=("zh", "en"), default="zh", help="Report language.")
+    p_report.add_argument(
+        "--sections",
+        default="auto",
+        help="Dynamic section composer: auto, all, or comma-separated keys.",
+    )
     p_report.set_defaults(func=_cmd_report)
 
     p_all = sub.add_parser("run-all", help="Execute anatomy, probes, forges, bridge, and PDF dossier.")
@@ -481,6 +491,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_all.add_argument("--neg-acts", default=None)
     p_all.add_argument("--target-backend", default=None)
     p_all.add_argument("--lang", choices=("zh", "en"), default="zh")
+    p_all.add_argument(
+        "--sections",
+        default="auto",
+        help="Dynamic section composer: auto, all, or comma-separated keys.",
+    )
     p_all.add_argument("--no-pdf", action="store_true", help="Skip Chrome PDF rendering.")
     p_all.set_defaults(func=_cmd_run_all)
 
