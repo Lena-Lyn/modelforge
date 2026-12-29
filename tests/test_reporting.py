@@ -444,8 +444,8 @@ def test_manual_html_dynamic_sections_and_bilingual_modes() -> None:
         "CHAPTER 06",
     ):
         assert ch in html_en
-    assert "BRILLIANCE" in html_en
-    assert "BLOAT" in html_en
+    assert "STRENGTH" in html_en
+    assert "OVERHEAD" in html_en
     assert "BOTTLENECK" in html_en
     assert "ANOMALY SPOTLIGHT" in html_en
     assert "ANTI-REWARD-HACKING AUDIT" in html_en

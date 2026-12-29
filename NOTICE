@@ -1,0 +1,6 @@
+ModelForge
+Copyright 2026 ModelForge Contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Optional runtime integrations (MLX, PyTorch, HuggingFace safetensors, headless
+Chrome/Chromium) remain governed by their respective upstream licenses.

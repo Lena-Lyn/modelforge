@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from modelforge.judges.gate import GateThresholds, ZeroRegressionGate
@@ -147,6 +147,7 @@ def run_spec_forge(
     verify_overhead_ms: float = 0.15,
     gate: ZeroRegressionGate | None = None,
     ledger: ParetoLedger | None = None,
+    evaluator: Callable[[dict[str, Any]], dict[str, float]] | None = None,
 ) -> ParetoFrontier:
     """Co-optimize speculative tree width, draft shortlist, tap layers, and ``tpr_ema`` gates."""
     num_experts, top_k, per_expert_bytes, shared_bytes = _infer_moe_geometry(anatomy, activations)
@@ -218,22 +219,46 @@ def run_spec_forge(
                     "cooldown_steps": 16,
                 },
             }
-            metrics: dict[str, float] = {
-                "expected_speedup": round(speedup, 4),
-                "effective_tok_s": round(spec_tok_s, 2),
-                "baseline_tok_s": round(baseline_tok_s, 2),
-                "expected_accepted_tokens": round(tau, 4),
-                "effective_alpha": round(eff_alpha, 4),
-                "breakeven_alpha": alpha_star,
-                "expected_active_experts": round(e_eff, 3),
-                "fanout_bw_penalty": round(fanout_ratio, 4),
-                "verify_dram_ms": round(verify_dram_ms, 4),
-                "verify_compute_ms": round(verify_compute_ms, 4),
-                "cycle_ms": round(cycle_ms, 4),
-                "memory_gb": round(total_mem_gb, 4),
-                "kl_delta": 0.0,
-                "empirical_alpha_used": 1.0 if (empirical_alpha is not None or acceptance_by_width) else 0.0,
-            }
+            has_empirical = empirical_alpha is not None or bool(acceptance_by_width)
+            if evaluator is not None:
+                eval_metrics = dict(evaluator(config))
+                metrics = {
+                    "expected_speedup": round(speedup, 4),
+                    "effective_tok_s": round(spec_tok_s, 2),
+                    "baseline_tok_s": round(baseline_tok_s, 2),
+                    "expected_accepted_tokens": round(tau, 4),
+                    "effective_alpha": round(eff_alpha, 4),
+                    "breakeven_alpha": alpha_star,
+                    "expected_active_experts": round(e_eff, 3),
+                    "fanout_bw_penalty": round(fanout_ratio, 4),
+                    "verify_dram_ms": round(verify_dram_ms, 4),
+                    "verify_compute_ms": round(verify_compute_ms, 4),
+                    "cycle_ms": round(cycle_ms, 4),
+                    "memory_gb": round(total_mem_gb, 4),
+                    "empirical_alpha_used": 1.0,
+                    **{k: float(v) for k, v in eval_metrics.items() if isinstance(v, (int, float))},
+                }
+                v_mode = "live_measured"
+            else:
+                metrics = {
+                    "expected_speedup": round(speedup, 4),
+                    "effective_tok_s": round(spec_tok_s, 2),
+                    "baseline_tok_s": round(baseline_tok_s, 2),
+                    "expected_accepted_tokens": round(tau, 4),
+                    "effective_alpha": round(eff_alpha, 4),
+                    "breakeven_alpha": alpha_star,
+                    "expected_active_experts": round(e_eff, 3),
+                    "fanout_bw_penalty": round(fanout_ratio, 4),
+                    "verify_dram_ms": round(verify_dram_ms, 4),
+                    "verify_compute_ms": round(verify_compute_ms, 4),
+                    "cycle_ms": round(cycle_ms, 4),
+                    "memory_gb": round(total_mem_gb, 4),
+                    "kl_delta": 0.0,
+                    "empirical_alpha_used": 1.0 if has_empirical else 0.0,
+                    "analytical_prior_used": 0.0 if has_empirical else 1.0,
+                    "proxy_mode": 0.0 if has_empirical else 1.0,
+                }
+                v_mode = "live_measured" if has_empirical else "offline_analytical"
             accepted, reasons = active_gate.evaluate(metrics)
             trial_id = f"spec-M{m}-c{int(round(cov * 100))}"
             trial = OptimizationTrial(
@@ -241,6 +266,7 @@ def run_spec_forge(
                 trial_id=trial_id,
                 config=config,
                 accepted=accepted,
+                verification_mode=v_mode,
                 metrics=metrics,
                 reason="; ".join(reasons),
             )

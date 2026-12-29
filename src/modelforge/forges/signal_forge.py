@@ -315,7 +315,7 @@ def _proxy_evaluate(
     est_kl = round(0.08 * (mean_rel_pert**2) * math.sqrt(max(1, layer_end - layer_start + 1)), 6)
     return {
         "behavior_suppression": round(suppression, 4),
-        "kl_delta": est_kl,
+        "estimated_kl_proxy": est_kl,
         "relative_perturbation": round(mean_rel_pert, 4),
         "proxy_mode": 1.0,
     }
@@ -382,6 +382,7 @@ def run_signal_forge(
         for alpha in alphas:
             if evaluator is not None:
                 metrics = dict(evaluator(l_start, l_end, float(alpha), directions))
+                v_mode = "live_measured"
             else:
                 metrics = _proxy_evaluate(
                     np.asarray(pos_acts, dtype=np.float64),
@@ -391,6 +392,7 @@ def run_signal_forge(
                     l_end,
                     float(alpha),
                 )
+                v_mode = "offline_analytical"
             metrics.setdefault("layer_span", float(l_end - l_start + 1))
             metrics.setdefault("alpha", float(alpha))
             accepted, reasons = active_gate.evaluate(metrics)
@@ -408,6 +410,7 @@ def run_signal_forge(
                 trial_id=trial_id,
                 config=config,
                 accepted=accepted,
+                verification_mode=v_mode,
                 metrics={k: float(v) for k, v in metrics.items() if isinstance(v, (int, float))},
                 reason="; ".join(reasons),
             )

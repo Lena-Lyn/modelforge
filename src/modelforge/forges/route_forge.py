@@ -194,15 +194,17 @@ def run_route_forge(
                     metrics.setdefault("flops_saved_pct", round(flops_saved_pct, 3))
                     metrics.setdefault("dram_saved_pct", round(dram_saved_pct, 3))
                     metrics.setdefault("perturbation_bound", round(total_pert, 5))
+                    v_mode = "live_measured"
                 else:
                     est_kl = round(0.18 * (total_pert**1.6), 6)
                     metrics = {
                         "flops_saved_pct": round(flops_saved_pct, 3),
                         "dram_saved_pct": round(dram_saved_pct, 3),
                         "perturbation_bound": round(total_pert, 5),
-                        "kl_delta": est_kl,
+                        "estimated_kl_proxy": est_kl,
                         "proxy_mode": 1.0,
                     }
+                    v_mode = "offline_analytical"
 
                 accepted, reasons = active_gate.evaluate(metrics)
                 trial_id = f"route-v{v_thresh:.2f}-e{int(exit_frac * 100)}-k{int(topk_frac * 100)}"
@@ -211,6 +213,7 @@ def run_route_forge(
                     trial_id=trial_id,
                     config=config,
                     accepted=accepted,
+                    verification_mode=v_mode,
                     metrics={k: float(v) for k, v in metrics.items() if isinstance(v, (int, float))},
                     reason="; ".join(reasons),
                 )

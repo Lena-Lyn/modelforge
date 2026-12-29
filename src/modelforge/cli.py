@@ -293,6 +293,29 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_verify(args: argparse.Namespace) -> int:
+    from modelforge.judges.verify import verify_dossier
+
+    cert = verify_dossier(
+        args.dossier,
+        model_dir=args.model,
+        endpoint=args.endpoint,
+        endpoint_model=args.endpoint_model,
+        baseline_endpoint=args.baseline_endpoint,
+        baseline_model=args.baseline_model,
+        api_key=args.api_key,
+        needle_ctx=args.needle_ctx,
+        needle_cases=args.needle_cases,
+        require_live=args.require_live,
+    )
+    payload = cert.model_dump(mode="json")
+    if args.out:
+        _write_json(Path(args.out), payload)
+    else:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    return 0 if cert.passed else 1
+
+
 def _cmd_run_all(args: argparse.Namespace) -> int:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -472,6 +495,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Dynamic section composer: auto, all, or comma-separated keys.",
     )
     p_report.set_defaults(func=_cmd_report)
+
+    p_verify = sub.add_parser("verify", help="Run mechanical verification on a dossier and optional live endpoint.")
+    p_verify.add_argument("--dossier", required=True, help="Path to FullDossier JSON.")
+    p_verify.add_argument("--model", default=None, help="Optional checkpoint dir to cross-check safetensors headers.")
+    p_verify.add_argument("--endpoint", default=None, help="Optional OpenAI-compatible base URL for live checks.")
+    p_verify.add_argument("--endpoint-model", default=None, help="Model ID for --endpoint.")
+    p_verify.add_argument("--baseline-endpoint", default=None, help="Optional baseline endpoint URL.")
+    p_verify.add_argument("--baseline-model", default=None, help="Optional baseline model ID.")
+    p_verify.add_argument("--api-key", default=None, help="Optional bearer token.")
+    p_verify.add_argument("--needle-ctx", type=int, default=2048, help="Approximate tokens per needle test.")
+    p_verify.add_argument("--needle-cases", type=int, default=2, help="Number of randomized-nonce needle tests.")
+    p_verify.add_argument("--require-live", action="store_true", help="Exit non-zero if no live endpoint is given.")
+    p_verify.add_argument("--out", default=None, help="Optional output JSON certificate path.")
+    p_verify.set_defaults(func=_cmd_verify)
 
     p_all = sub.add_parser("run-all", help="Execute anatomy, probes, forges, bridge, and PDF dossier.")
     _add_model_hw_args(p_all)

@@ -168,12 +168,13 @@ class ActivationForensics(BaseModel):
 
 
 class OptimizationTrial(BaseModel):
-    """Single evaluated candidate across one of the five optimization pillars."""
+    """Single evaluated candidate across one of the optimization modules."""
 
     pillar: str
     trial_id: str
     config: dict[str, Any] = Field(default_factory=dict)
     accepted: bool
+    verification_mode: Literal["live_measured", "offline_analytical"] = "offline_analytical"
     metrics: dict[str, float] = Field(default_factory=dict)
     reason: str = ""
 

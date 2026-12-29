@@ -847,7 +847,7 @@ def _render_cover(
     )
 
     subtitle = (
-        "后训练架构解剖、流式量化取证、五柱优化与 KernelForge 协同设计参考手册"
+        "后训练模型结构分析、流式权重统计、五模块参数搜索与 KernelForge 协同参考手册"
         if zh
         else "Post-Training Architecture Anatomy, Streaming Forensics, 5-Pillar Optimization & KernelForge Co-Design Reference Manual"
     )
@@ -1076,7 +1076,7 @@ def _section_meta(dossier: FullDossier, zh: bool) -> dict[str, tuple[str, str, s
             "pill-crimson",
         ),
         "signal_kv_route": (
-            "内部信号动态、层冗余与检索头熵" if zh else "Internal Signal Dynamics, Layer Bloat & Retrieval-Head Entropy",
+            "内部信号动态、层冗余与检索头熵" if zh else "Internal Signal Dynamics, Layer Redundancy & Retrieval-Head Entropy",
             "余弦速度冗余层、注意力检索头熵与 SignalForge 方向搜索" if zh else "Layer cosine-velocity bloat, retrieval-head entropy & SignalForge steering",
             "MEASURED_LIVE" if has_live else "STATIC",
             "pill-teal" if has_live else "pill-amber",
@@ -1094,7 +1094,7 @@ def _section_meta(dossier: FullDossier, zh: bool) -> dict[str, tuple[str, str, s
             "pill-teal" if dossier.handoffs else "pill-slate",
         ),
         "anti_cheat_audit": (
-            "5 项防作弊与证据诚实性审计记分卡" if zh else "5-Point Sakana-Proof Anti-Cheat & Evidence Honesty Scorecard",
+            "5 项防作弊与证据诚实性审计表" if zh else "5-Point Verification and Anti-Cheat Audit",
             "逐项核对基线来源、物理光速边界、权重取证、KL/PPL 能力无损与冷启动复现" if zh else "Explicit evidence status separating MEASURED_LIVE, STREAMING_SAFETENSORS & UNVERIFIED_PENDING",
             "AUDIT",
             "pill-teal",
@@ -1139,13 +1139,14 @@ def _render_toc_and_verdicts(
         cat = v.category.lower()
         cls = f"verdict-{cat}" if cat in ("brilliance", "bloat", "bottleneck") else ""
         pill_cls = "pill-teal" if cat == "brilliance" else ("pill-amber" if cat == "bloat" else "pill-crimson")
+        cat_label = {"brilliance": "STRENGTH", "bloat": "OVERHEAD", "bottleneck": "BOTTLENECK"}.get(cat, cat.upper())
         sev_cls = "pill-crimson" if v.severity in ("high", "critical") else ("pill-amber" if v.severity == "medium" else "pill-slate")
         verdict_cards.append(
             f"""
             <div class="verdict-card {cls}">
               <div class="verdict-top">
                 <div class="verdict-title">
-                  <span class="pill {pill_cls}">{_e(cat.upper())}</span>
+                  <span class="pill {pill_cls}">{_e(cat_label)}</span>
                   <span class="pill {sev_cls}">{_e(v.severity.upper())}</span>
                   &nbsp;{_e(v.title)}
                 </div>
@@ -1167,12 +1168,12 @@ def _render_toc_and_verdicts(
   <div class="chapter-head">
     <div class="chapter-kicker">CONTENTS &amp; EXECUTIVE BRIEF</div>
     <h2 class="chapter-title">{"目录与架构裁决总览" if zh else "Table of Contents & Executive Verdict Brief"}</h2>
-    <p class="chapter-lead">{"按真实数据动态编排的模块化章节索引（无空占位章）与高优先级裁决。" if zh else "Dynamic modular index auto-composed from actual evidence (zero blank placeholder chapters) with Brilliance/Bloat/Bottleneck verdicts."}</p>
+    <p class="chapter-lead">{"按真实数据动态编排的模块化章节索引（无空占位章）与优先处理项。" if zh else "Dynamic modular index built from available evidence (no blank placeholder chapters) with Strength/Overhead/Bottleneck notes."}</p>
   </div>
   <div class="toc-list">{toc_rows}</div>
   {omitted_html}
 
-  <h3>{"执行层裁决卡（Brilliance vs Bloat vs Bottleneck）" if zh else "Executive Brilliance-vs-Bloat Verdict Cards"}</h3>
+  <h3>{"关键结构评估（优势 / 开销 / 瓶颈）" if zh else "Key Structural Findings (Strength / Overhead / Bottleneck)"}</h3>
   {verdicts_html}
 </section>
 """
@@ -1821,7 +1822,7 @@ def _render_ch6(dossier: FullDossier, zh: bool) -> str:
   </div>
   <div class="figure-box">
     {pf_svg}
-    <div class="figure-caption">{"图 6.1：五柱优化记分卡及非支配 Pareto 前沿包络。" if zh else "Figure 6.1: Multi-pillar winning summary scorecard alongside the non-dominated Pareto envelope."}</div>
+    <div class="figure-caption">{"图 6.1：多模块优化结果汇总及非支配 Pareto 前沿包络。" if zh else "Figure 6.1: Optimization module summary scorecard alongside the non-dominated Pareto envelope."}</div>
   </div>
   <h3>{"KernelForge 算子优化交接单" if zh else "KernelForge Co-Design Handoff Campaigns"}</h3>
   {handoffs_html}
@@ -2292,7 +2293,7 @@ def _render_anti_cheat_audit(
 <section class="chapter">
   <div class="chapter-head">
     <div class="chapter-kicker">CHAPTER {ch_num:02d} · ANTI-REWARD-HACKING AUDIT</div>
-    <h2 class="chapter-title">{"5 项防作弊与证据诚实性审计记分卡" if zh else "5-Point Sakana-Proof Anti-Cheat & Evidence Honesty Scorecard"}</h2>
+    <h2 class="chapter-title">{"5 项防作弊与证据诚实性审计表" if zh else "5-Point Verification and Anti-Cheat Audit"}</h2>
     <p class="chapter-lead">{"强制区分实测遥测（MEASURED_LIVE）、权重流式取证（STREAMING_SAFETENSORS）与待验证项（UNVERIFIED_PENDING）。" if zh else "Strict provenance labeling separating MEASURED_LIVE, STREAMING_SAFETENSORS, and UNVERIFIED_PENDING evidence."}</p>
   </div>
   <table>

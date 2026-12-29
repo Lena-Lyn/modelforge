@@ -376,7 +376,19 @@ def test_zero_regression_gate() -> None:
         baseline_metrics={"perplexity": 5.0, "math_score": 1.0, "code_score": 1.0, "tool_score": 1.0, "refusal_rate": 0.0},
     )
     assert ok is True
-    assert reasons[0].startswith("accepted")
+    assert reasons[0].startswith("live_verified")
+
+    off_ok, off_reasons = gate.evaluate(
+        {
+            "estimated_kl_proxy": 0.01,
+            "estimated_recall_proxy": 0.99,
+            "memory_gb": 24.5,
+            "proxy_mode": 1.0,
+        }
+    )
+    assert off_ok is True
+    assert off_reasons[0].startswith("offline_analytical_candidate")
+    assert "NOT verified" in off_reasons[0]
 
     bad, bad_reasons = gate.evaluate(
         {
@@ -443,6 +455,8 @@ def test_quant_forge_dp_engram_and_hadamard(tmp_path: Path) -> None:
     )
     assert frontier.pillar == "quant"
     assert len(frontier.trials) >= 4
+    assert all(t.verification_mode == "offline_analytical" for t in frontier.trials)
+    assert all("kl_delta" not in t.metrics and "estimated_kl_proxy" in t.metrics for t in frontier.trials)
     assert frontier.winning_config != {}
     # High-outlier tensors constrained to quantized precision must trigger Hadamard rotation.
     outlier_anatomy = _make_moe_engram_anatomy(num_layers=6, engram_gb=0.0)
@@ -514,8 +528,19 @@ def test_kv_forge_heterogeneous_protection_and_prior(tmp_path: Path) -> None:
     # Retrieval layers 0 and 6 must retain precision >= local layer 3.
     assert layers_cfg["0"]["bits"] >= layers_cfg["3"]["bits"]
     assert layers_cfg["0"]["recall_retained"] >= layers_cfg["3"]["recall_retained"]
+    assert all(t.verification_mode == "offline_analytical" for t in frontier.trials)
+    assert all("needle_recall" not in t.metrics and "estimated_recall_proxy" in t.metrics for t in frontier.trials)
     assert frontier.winning_config["compressed_kv_gb"] <= 0.6 + 1e-3
     assert any(t.metrics["compression_ratio"] > 1.5 for t in frontier.trials)
+
+    # Live evaluator callback switches verification_mode to live_measured.
+    live_kv = run_kv_forge(
+        anatomy,
+        acts,
+        target_ctx_tokens=32768,
+        evaluator=lambda cfg: {"needle_recall": 0.99, "kl_delta": 0.005},
+    )
+    assert all(t.verification_mode == "live_measured" for t in live_kv.trials)
 
     # Fallback without live attention heads explicitly marks synthesized prior.
     prior_frontier = run_kv_forge(anatomy, activations=None, target_ctx_tokens=32768)
@@ -594,6 +619,8 @@ def test_route_forge_redundancy_and_dynamic_topk(tmp_path: Path) -> None:
     ledger = ParetoLedger(tmp_path / "route_ledger.jsonl")
     frontier = run_route_forge(anatomy, acts, ledger=ledger)
     assert frontier.pillar == "route"
+    assert all(t.verification_mode == "offline_analytical" for t in frontier.trials)
+    assert all("kl_delta" not in t.metrics and "estimated_kl_proxy" in t.metrics for t in frontier.trials)
     assert frontier.winning_config != {}
     assert any(t.metrics["flops_saved_pct"] > 0.0 for t in frontier.trials)
     assert len(ledger.load_all(pillar="route")) == len(frontier.trials)

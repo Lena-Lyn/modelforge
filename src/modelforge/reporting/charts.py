@@ -1209,7 +1209,7 @@ def svg_quant_sqnr_heatmap(
 
 
 # ---------------------------------------------------------------------------
-# 5. Dual-Panel Layer Cosine-Velocity Bloat + Attention Retrieval-Head Entropy
+# 5. Dual-Panel Layer Cosine-Velocity Redundancy + Attention Retrieval-Head Entropy
 # ---------------------------------------------------------------------------
 
 
@@ -1226,7 +1226,7 @@ def svg_bloat_and_kv_entropy(
     chart_title = title or (
         "内部信号动态：层冗余度与检索头熵分布"
         if zh
-        else "Internal Signal Dynamics: Layer Bloat & Retrieval-Head Entropy"
+        else "Internal Signal Dynamics: Layer Redundancy & Retrieval-Head Entropy"
     )
     subtitle = (
         "低余弦速度层为合并/跳层候选；低熵高检索分注意力头需保留高精度 KV"
@@ -1440,7 +1440,7 @@ def svg_pareto_frontiers(
     """Render multi-pillar Pareto frontier scatter and accepted/rejected scorecard SVG."""
     zh = lang.lower().startswith("zh")
     chart_title = title or (
-        "五柱优化 Pareto 前沿与收益记分卡"
+        "多模块优化 Pareto 前沿与收益汇总"
         if zh
         else "Multi-Pillar Pareto Frontier & Optimization Scorecard"
     )

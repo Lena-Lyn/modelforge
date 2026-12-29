@@ -63,7 +63,15 @@ class ZeroRegressionGate:
                 reasons.append(f"missing required metric '{key}'")
             return val
 
-        # 1. Distributional KL delta
+        is_offline_proxy = (
+            candidate_metrics.get("proxy_mode") == 1.0
+            or candidate_metrics.get("synthesized_prior") == 1.0
+            or candidate_metrics.get("analytical_prior_used") == 1.0
+            or ("estimated_kl_proxy" in candidate_metrics and "kl_delta" not in candidate_metrics)
+            or ("estimated_recall_proxy" in candidate_metrics and "needle_recall" not in candidate_metrics)
+        )
+
+        # 1. Distributional KL delta (live) or offline analytical proxy bound
         kl_delta = _require("kl_delta")
         if kl_delta is None and "kl_divergence" in candidate_metrics:
             kl_cand = _get_finite(candidate_metrics, "kl_divergence")
@@ -77,6 +85,15 @@ class ZeroRegressionGate:
                 reasons.append(
                     f"kl_delta {kl_delta:.6f} exceeds max_kl_delta {t.max_kl_delta:.6f}"
                 )
+        elif "estimated_kl_proxy" in candidate_metrics:
+            kl_proxy = _get_finite(candidate_metrics, "estimated_kl_proxy")
+            if kl_proxy is not None:
+                if kl_proxy < 0.0:
+                    reasons.append(f"estimated_kl_proxy must be >= 0, got {kl_proxy:.6f}")
+                elif kl_proxy > t.max_kl_delta:
+                    reasons.append(
+                        f"offline_proxy estimated_kl_proxy {kl_proxy:.6f} exceeds max_kl_delta {t.max_kl_delta:.6f}"
+                    )
 
         # 2. Perplexity ratio
         ppl_cand = _get_finite(candidate_metrics, "perplexity")
@@ -94,12 +111,18 @@ class ZeroRegressionGate:
                     f"perplexity_ratio {ratio:.4f} exceeds {t.max_perplexity_ratio:.4f}"
                 )
 
-        # 3. Needle-in-a-haystack recall
+        # 3. Needle-in-a-haystack recall (live) or offline recall proxy
         needle_recall = _require("needle_recall")
         if needle_recall is not None and needle_recall < t.min_needle_recall:
             reasons.append(
                 f"needle_recall {needle_recall:.4f} below min_needle_recall {t.min_needle_recall:.4f}"
             )
+        elif needle_recall is None and "estimated_recall_proxy" in candidate_metrics:
+            rec_proxy = _get_finite(candidate_metrics, "estimated_recall_proxy")
+            if rec_proxy is not None and rec_proxy < t.min_needle_recall:
+                reasons.append(
+                    f"offline_proxy estimated_recall_proxy {rec_proxy:.4f} below min_needle_recall {t.min_needle_recall:.4f}"
+                )
 
         # 4. Capability retention axes (math / code / tool)
         for score_key, ret_key, min_ret in (
@@ -165,5 +188,10 @@ class ZeroRegressionGate:
 
         accepted = len(reasons) == 0
         if accepted:
-            return True, ["accepted: all zero-regression gates passed"]
+            if is_offline_proxy:
+                return True, [
+                    "offline_analytical_candidate: passed offline analytical bounds "
+                    "(live KL/PPL/needle NOT verified)"
+                ]
+            return True, ["live_verified: all zero-regression gates passed"]
         return False, reasons

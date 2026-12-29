@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -259,6 +259,7 @@ def run_kv_forge(
     budget_fractions: Sequence[float] = (1.0, 0.75, 0.55, 0.40, 0.25, 0.15),
     gate: ZeroRegressionGate | None = None,
     ledger: ParetoLedger | None = None,
+    evaluator: Callable[[dict[str, Any]], dict[str, float]] | None = None,
 ) -> ParetoFrontier:
     """Synthesize heterogeneous per-layer KV precision, window, and Top-K Pareto frontier."""
     if target_ctx_tokens <= 0:
@@ -329,28 +330,42 @@ def run_kv_forge(
             "synthesized_prior": synthesized_any,
             "layers": per_layer_cfg,
         }
-        metrics: dict[str, float] = {
-            "kv_memory_gb": round(comp_gb, 4),
-            "compression_ratio": round(compression_ratio, 4),
-            "needle_recall": round(weighted_recall, 4),
-            "min_layer_recall": round(min_layer_recall, 4),
-            "kv_bytes_saved_gb": round(max(0.0, baseline_gb - comp_gb), 4),
-            "synthesized_prior": 1.0 if synthesized_any else 0.0,
-        }
+        if evaluator is not None:
+            metrics = dict(evaluator(config))
+            metrics.setdefault("kv_memory_gb", round(comp_gb, 4))
+            metrics.setdefault("compression_ratio", round(compression_ratio, 4))
+            metrics.setdefault("kv_bytes_saved_gb", round(max(0.0, baseline_gb - comp_gb), 4))
+            v_mode = "live_measured"
+        else:
+            metrics = {
+                "kv_memory_gb": round(comp_gb, 4),
+                "compression_ratio": round(compression_ratio, 4),
+                "estimated_recall_proxy": round(weighted_recall, 4),
+                "min_layer_recall_proxy": round(min_layer_recall, 4),
+                "kv_bytes_saved_gb": round(max(0.0, baseline_gb - comp_gb), 4),
+                "synthesized_prior": 1.0 if synthesized_any else 0.0,
+                "proxy_mode": 1.0,
+            }
+            v_mode = "offline_analytical"
         accepted, reasons = active_gate.evaluate(metrics)
         trial = OptimizationTrial(
             pillar="kv",
             trial_id=label,
             config=config,
             accepted=accepted,
-            metrics=metrics,
+            verification_mode=v_mode,
+            metrics={k: float(v) for k, v in metrics.items() if isinstance(v, (int, float))},
             reason="; ".join(reasons),
         )
         trials.append(trial)
         if ledger is not None:
             ledger.record(trial)
 
-    objectives = {"kv_memory_gb": "min", "needle_recall": "max"}
+    objectives = (
+        {"kv_memory_gb": "min", "needle_recall": "max"}
+        if any("needle_recall" in t.metrics for t in trials)
+        else {"kv_memory_gb": "min", "estimated_recall_proxy": "max"}
+    )
     pareto = non_dominated_frontier(trials, objectives, accepted_only=True)
     winner = select_winner(pareto, objectives)
     if winner is None:
@@ -360,10 +375,12 @@ def run_kv_forge(
             winning_config={},
             winning_summary=f"kv: 0/{len(trials)} trials accepted under active gate",
         )
+    rec_val = winner.metrics.get("needle_recall", winner.metrics.get("estimated_recall_proxy", 0.0))
+    rec_lbl = "recall" if "needle_recall" in winner.metrics else "recall_proxy"
     summary = (
         f"kv: winner={winner.trial_id} {winner.metrics['compression_ratio']:.2f}x compression "
         f"({winner.metrics['kv_memory_gb']:.2f}GB/{baseline_gb:.2f}GB @ {target_ctx_tokens} ctx, "
-        f"recall={winner.metrics['needle_recall']:.3f})"
+        f"{rec_lbl}={rec_val:.3f})"
     )
     return ParetoFrontier(
         pillar="kv",

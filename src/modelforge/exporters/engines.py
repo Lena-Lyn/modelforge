@@ -115,8 +115,8 @@ def _export_lumenfold(
         "LUMENFOLD_MOE_DYNAMIC_TOPK": "1" if common["dynamic_topk_policy"] else "0",
     }
     command = (
-        f"lumenfold-serve --model {anatomy.model_id} --config lumenfold_recipe.yaml "
-        f"--kv-mode {kv_mode} --spec-width {common['tree_width']} --port 8000"
+        f"# Exported recipe only; pass to your lumenfold build/launcher:\n"
+        f"lumenfold --model {anatomy.model_id} --config lumenfold_recipe.yaml --port 8000"
     )
     return EngineRecipe(
         engine="lumenfold",
@@ -138,7 +138,10 @@ def _export_omlx(
     common: dict[str, Any],
 ) -> EngineRecipe:
     bits = 4 if "4" in common["dominant_fmt"] else (8 if "8" in common["dominant_fmt"] else 16)
-    hw_mac = anatomy.hardware_specs.get("m3_ultra_80c")
+    hw_mac = next(
+        (spec for spec in anatomy.hardware_specs.values() if spec.backend.lower() == "metal"),
+        next(iter(anatomy.hardware_specs.values()), None),
+    )
     wired_gb = hw_mac.wired_limit_gb if hw_mac else None
     config_obj: dict[str, Any] = {
         "engine": "oMLX",
@@ -177,8 +180,8 @@ def _export_omlx(
         "OMLX_SPEC_WIDTH": str(common["tree_width"]),
     }
     command = (
-        f"omlx serve --model {anatomy.model_id} --config omlx_recipe.json "
-        f"--kv-bits {common['min_kv_bits']} --port 8080"
+        f"omlx serve --model {anatomy.model_id} --port 8080"
+        + (f" --max-memory {int(wired_gb)}GB" if wired_gb is not None else "")
     )
     return EngineRecipe(
         engine="oMLX",
@@ -227,7 +230,7 @@ def _export_splash(
         "SPLASH_KV_BITS": str(common["min_kv_bits"]),
         "SPLASH_SPARSE_TOPK": "" if common["min_topk"] is None else str(common["min_topk"]),
     }
-    command = f"splash serve --model {anatomy.model_id} --recipe splash_recipe.yaml"
+    command = f"splash serve --model {anatomy.model_id}"
     return EngineRecipe(
         engine="splash",
         model_id=anatomy.model_id,
@@ -303,8 +306,11 @@ def _export_basalt(
     anatomy: ModelAnatomyReport,
     common: dict[str, Any],
 ) -> EngineRecipe:
-    hw_5090 = anatomy.hardware_specs.get("rtx5090_sm120")
-    gpu_budget_gb = hw_5090.wired_limit_gb if hw_5090 else 28.0
+    hw_cuda = next(
+        (spec for spec in anatomy.hardware_specs.values() if spec.backend.lower() == "cuda"),
+        next(iter(anatomy.hardware_specs.values()), None),
+    )
+    gpu_budget_gb = hw_cuda.wired_limit_gb if hw_cuda else 28.0
     model_gb = anatomy.total_bytes / (1024**3)
     offload_needed = model_gb > gpu_budget_gb
     config_obj: dict[str, Any] = {
@@ -348,8 +354,8 @@ def _export_basalt(
         "BASALT_KV_BITS": str(common["min_kv_bits"]),
     }
     command = (
-        f"basalt-serve --model {anatomy.model_id} --config basalt_recipe.yaml "
-        f"--spec-width {common['tree_width']} --kv-bits {common['min_kv_bits']}"
+        f"# Exported recipe only; pass to your Basalt build/launcher:\n"
+        f"basalt --model {anatomy.model_id} --config basalt_recipe.yaml"
     )
     return EngineRecipe(
         engine="Basalt",

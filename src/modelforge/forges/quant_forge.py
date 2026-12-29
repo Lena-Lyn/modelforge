@@ -701,6 +701,7 @@ def run_quant_forge(
             metrics.setdefault("weighted_sqnr_db", round(weighted_sqnr, 4))
             metrics.setdefault("compression_ratio", round(compression_ratio, 4))
             metrics.setdefault("min_sqnr_db", round(min_sqnr, 4))
+            v_mode = "live_measured"
         else:
             est_kl = _estimate_kl_from_sqnr(weighted_sqnr, min_sqnr)
             metrics = {
@@ -709,9 +710,10 @@ def run_quant_forge(
                 "weighted_sqnr_db": round(weighted_sqnr, 4),
                 "min_sqnr_db": round(min_sqnr, 4),
                 "compression_ratio": round(compression_ratio, 4),
-                "kl_delta": est_kl,
+                "estimated_kl_proxy": est_kl,
                 "proxy_mode": 1.0,
             }
+            v_mode = "offline_analytical"
 
         accepted, reasons = active_gate.evaluate(metrics)
         trial = OptimizationTrial(
@@ -719,6 +721,7 @@ def run_quant_forge(
             trial_id=f"quant-{label}",
             config=config,
             accepted=accepted,
+            verification_mode=v_mode,
             metrics={k: float(v) for k, v in metrics.items() if isinstance(v, (int, float))},
             reason="; ".join(reasons),
         )

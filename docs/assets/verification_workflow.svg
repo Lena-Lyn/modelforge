@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 340" width="1120" height="340" style="background:#ffffff;font-family:"PingFang SC", "Helvetica Neue", Helvetica, Arial, sans-serif;">
+<rect x="1" y="1" width="1118" height="338" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="36" y="44" font-size="20" font-weight="700" fill="#0f172a">Verification Boundary: Offline Proxy Estimates vs Live Checks</text>
+<text x="36" y="68" font-size="12.5" fill="#475569">mf verify fails any dossier where an offline_analytical trial reports live metric keys (kl_delta or needle_recall).</text>
+<rect x="36" y="96" width="505" height="206" rx="9" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+<rect x="36" y="96" width="505" height="36" rx="8" fill="#d97706"/>
+<rect x="36" y="118" width="505" height="14" fill="#d97706"/>
+<text x="54" y="119" font-size="13.5" font-weight="700" fill="#ffffff">offline_analytical (Planning Only)</text>
+<text x="56" y="160" font-size="12.5" fill="#1e293b">• Metric keys: estimated_kl_proxy, estimated_recall_proxy</text>
+<text x="56" y="188" font-size="12.5" fill="#1e293b">• Gate message: &#x27;offline_analytical_candidate (NOT verified)&#x27;</text>
+<text x="56" y="216" font-size="12.5" fill="#1e293b">• Requires: checkpoint headers / safetensors files only</text>
+<text x="56" y="244" font-size="12.5" fill="#1e293b">• Does NOT prove: lossless accuracy, PPL, KL, or needle recall</text>
+<text x="56" y="272" font-size="12.5" fill="#1e293b">• Flagged by mf verify if live keys appear in JSON</text>
+<rect x="578" y="96" width="505" height="206" rx="9" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+<rect x="578" y="96" width="505" height="36" rx="8" fill="#0f766e"/>
+<rect x="578" y="118" width="505" height="14" fill="#0f766e"/>
+<text x="596" y="119" font-size="13.5" font-weight="700" fill="#ffffff">live_measured (mf verify --endpoint ... --require-live)</text>
+<text x="598" y="160" font-size="12.5" fill="#1e293b">• Metric keys: kl_delta, needle_recall, math_ok, json_valid</text>
+<text x="598" y="188" font-size="12.5" fill="#1e293b">• Gate message: &#x27;live_verified: all zero-regression gates passed&#x27;</text>
+<text x="598" y="216" font-size="12.5" fill="#1e293b">• Checks: 2x temperature=0.0 determinism, strict JSON schema</text>
+<text x="598" y="244" font-size="12.5" fill="#1e293b">• Checks: randomized-nonce needle recall + decoy rejection</text>
+<text x="598" y="272" font-size="12.5" fill="#1e293b">• Checks: n-gram repetition loop, refusal, top-5 logprob entropy</text>
+</svg>

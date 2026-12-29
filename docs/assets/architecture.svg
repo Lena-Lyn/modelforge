@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 390" width="1120" height="390" style="background:#ffffff;font-family:"PingFang SC", "Helvetica Neue", Helvetica, Arial, sans-serif;">
+<rect x="1" y="1" width="1118" height="388" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="36" y="46" font-size="22" font-weight="700" fill="#0f172a">ModelForge Workflow: Inspection, Search, Verification, and Export</text>
+<text x="36" y="72" font-size="13" fill="#475569">Offline analytical estimates are labeled separately from live measurements and cannot pass live verification checks.</text>
+<rect x="36" y="112" width="185" height="114" rx="8" fill="#f8fafc" stroke="#0f172a" stroke-width="2"/>
+<rect x="36" y="112" width="185" height="32" rx="7" fill="#0f172a"/>
+<rect x="36" y="132" width="185" height="12" fill="#0f172a"/>
+<text x="128.5" y="133" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">1. Inspect</text>
+<text x="128.5" y="169" text-anchor="middle" font-size="12" fill="#1e293b">config.json +</text>
+<text x="128.5" y="188" text-anchor="middle" font-size="12" fill="#1e293b">safetensors headers</text>
+<text x="128.5" y="207" text-anchor="middle" font-size="12" fill="#1e293b">0 GPU memory used</text>
+<rect x="256" y="112" width="185" height="114" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+<rect x="256" y="112" width="185" height="32" rx="7" fill="#0f766e"/>
+<rect x="256" y="132" width="185" height="12" fill="#0f766e"/>
+<text x="348.5" y="133" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">2. Probe</text>
+<text x="348.5" y="169" text-anchor="middle" font-size="12" fill="#1e293b">CPU shard streaming:</text>
+<text x="348.5" y="188" text-anchor="middle" font-size="12" fill="#1e293b">RMS, kurtosis, SQNR</text>
+<text x="348.5" y="207" text-anchor="middle" font-size="12" fill="#1e293b">Optional mlx/torch/http</text>
+<rect x="476" y="112" width="200" height="114" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2"/>
+<rect x="476" y="112" width="200" height="32" rx="7" fill="#1d4ed8"/>
+<rect x="476" y="132" width="200" height="12" fill="#1d4ed8"/>
+<text x="576.0" y="133" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">3. Search Modules</text>
+<text x="576.0" y="169" text-anchor="middle" font-size="12" fill="#1e293b">Quantization · KV cache</text>
+<text x="576.0" y="188" text-anchor="middle" font-size="12" fill="#1e293b">Activation steering · Routing</text>
+<text x="576.0" y="207" text-anchor="middle" font-size="12" fill="#1e293b">Speculative draft width</text>
+<rect x="711" y="112" width="185" height="114" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="2"/>
+<rect x="711" y="112" width="185" height="32" rx="7" fill="#b45309"/>
+<rect x="711" y="132" width="185" height="12" fill="#b45309"/>
+<text x="803.5" y="133" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">4. Verify (mf verify)</text>
+<text x="803.5" y="169" text-anchor="middle" font-size="12" fill="#1e293b">Header match check</text>
+<text x="803.5" y="188" text-anchor="middle" font-size="12" fill="#1e293b">Proxy vs live separation</text>
+<text x="803.5" y="207" text-anchor="middle" font-size="12" fill="#1e293b">Math/JSON/needle/loop</text>
+<rect x="931" y="112" width="152" height="114" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+<rect x="931" y="112" width="152" height="32" rx="7" fill="#0f766e"/>
+<rect x="931" y="132" width="152" height="12" fill="#0f766e"/>
+<text x="1007.0" y="133" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">5. Export</text>
+<text x="1007.0" y="169" text-anchor="middle" font-size="12" fill="#1e293b">Engine recipes</text>
+<text x="1007.0" y="188" text-anchor="middle" font-size="12" fill="#1e293b">KernelForge YAML</text>
+<text x="1007.0" y="207" text-anchor="middle" font-size="12" fill="#1e293b">Dynamic PDF report</text>
+<line x1="221" y1="169" x2="248" y2="169" stroke="#334155" stroke-width="2.2"/>
+<polygon points="256,169 246,163 246,175" fill="#334155"/>
+<line x1="441" y1="169" x2="468" y2="169" stroke="#334155" stroke-width="2.2"/>
+<polygon points="476,169 466,163 466,175" fill="#334155"/>
+<line x1="676" y1="169" x2="703" y2="169" stroke="#334155" stroke-width="2.2"/>
+<polygon points="711,169 701,163 701,175" fill="#334155"/>
+<line x1="896" y1="169" x2="923" y2="169" stroke="#334155" stroke-width="2.2"/>
+<polygon points="931,169 921,163 921,175" fill="#334155"/>
+<rect x="36" y="268" width="512" height="86" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="52" y="294" font-size="12.5" font-weight="700" fill="#0f172a">Offline Analytical Mode (No Running Server)</text>
+<text x="52" y="317" font-size="11.5" fill="#475569">Computes exact byte budgets, roofline bounds, and proxy scores</text>
+<text x="52" y="335" font-size="11.5" fill="#475569">(estimated_kl_proxy, estimated_recall_proxy) before GPU deployment.</text>
+<rect x="572" y="268" width="512" height="86" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="588" y="294" font-size="12.5" font-weight="700" fill="#0f172a">Live Measured Mode (With Running Endpoint / Evaluator)</text>
+<text x="588" y="317" font-size="11.5" fill="#475569">Runs streaming inference with zero truncation: deterministic math,</text>
+<text x="588" y="335" font-size="11.5" fill="#475569">JSON schema, repetition loops, refusals, and nonce needle recall.</text>
+</svg>
