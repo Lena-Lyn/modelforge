@@ -15,6 +15,7 @@ ModelForge 是一个 Python 命令行工具，用于在不加载权重到显存�
 - 仅读取 `config.json`、`model.safetensors.index.json` 与 safetensors 二进制文件头，计算精确存储字节、逻辑参数量（支持打包 `U8` 量化权重）、单 token 激活字节与 FLOPs、不同上下文长度的 KV 缓存占用、Prefill Chunk 缩放曲线及 MoE 投机验证专家扇出倍率。
 - 在 CPU 上流式读取 safetensors 分片，计算每个张量的 RMS、峰度、离群比（`max|W| / rms`）以及 `FP8_E4M3`、`MXFP4`、`NVFP4`、`INT4_G64`、`INT4_G32`、`INT3_G32`、`INT2_G32` 的解析 SQNR（dB）。
 - 提供 5 个配置搜索模块：`quant`（混合精度背包 + Hadamard 旋转标记）、`kv`（逐层 KV 位宽/滑窗/稀疏 Top-K）、`signal`（对比残差流 SVD/PCA + 修正 Gram-Schmidt 方向向量）、`route`（低余弦速度冗余层 + 动态 MoE `top-k`）与 `spec`（草稿树宽与 MoE 专家扇出带宽权衡）。
+- 内置真实实机评估后端（Apple Silicon `--live-mlx`：`mx.eval` 同步、全词表精确 KL/PPL、混合 `KVCache` + BF16 `RotatingKVCache` 异构量化、混合精度权重导出以及带因果+滑窗掩码的隐藏态方向提取；`--live-http`：通过对齐 `top_logprobs` 对 OpenAI 兼容服务做实测 A/B）。
 - 强制隔离离线估算与实测结果：离线试次标记 `verification_mode="offline_analytical"` 并使用 `estimated_kl_proxy` / `estimated_recall_proxy` 字段；唯有经真实评估器或服务接口运行后，才可标记 `live_measured` 并输出 `kl_delta` / `needle_recall`。
 - 提供 `mf verify` 机械审计命令：核对磁盘 safetensors 头部与报告是否完全一致、拦截将离线估算冒充为实测指标的条目，并可连接 OpenAI 兼容服务执行无截断实时测试（数学、两次 `temperature=0.0` 输出一致性、JSON Schema、重复循环检测、拒答检测、随机 nonce 长文捞针及 top-5 logprob 熵）。
 - 导出 `lumenfold`、`oMLX`、`splash`、`mlx-serve`、`Basalt` 配置文件、`kernelforge.campaign.v1` YAML 交接文件与动态 HTML5/PDF 报告（`mf report`）。
@@ -82,9 +83,34 @@ uv run mf verify \
   --require-live \
   --out ./runs/my-model/audit_certificate.json
 
-# 4. 生成 KernelForge 算子优化 YAML 交接文件
+# 4. 运行 Apple Silicon 实机 MLX 评估（需 --extra mlx 或 MLX Python 环境）
+uv run mf kv --model /path/to/mlx-model --live-mlx --needle-ctx 2048 --merge-dossier ./runs/my-model/dossier.json --out kv_live.json
+uv run mf quant --model /path/to/mlx-model --live-mlx --merge-dossier ./runs/my-model/dossier.json --out quant_live.json
+uv run mf signal --model /path/to/mlx-model --live-mlx --pos-prompts pos.txt --neg-prompts neg.txt --export-npz steering.npz --merge-dossier ./runs/my-model/dossier.json --out signal_live.json
+
+# 5. 生成 KernelForge 算子优化 YAML 交接文件
 uv run mf bridge --model /path/to/checkpoint --hardware m3_ultra_80c --with-weights --out-dir ./runs/kf_handoffs
 ```
+
+## Apple M3 Ultra 实机 MLX 实测结果
+
+在 30B 混合滑窗 + 全局注意力模型（52 层，`hidden=6656`，13 层无界全局 `KVCache` + 39 层窗口 2048 的 `RotatingKVCache`，基础 4-bit MLX 权重 `14.59 GiB`）上实测：
+
+![Apple M3 Ultra 实机 MLX 结果](docs/assets/live_mlx_results.png)
+
+| 实验 | 配置 | 占用 / 层配置 | 解码 (tok/s) | 相对基线 KL | PPL 比值 | 捞针召回 | 门禁结果 |
+| --- | --- | --- | ---: | ---: | ---: | --- | --- |
+| KV 缓存 | BF16 基线 | 39 BF16 滑窗 + 13 BF16 全局 | 32.23–33.05 | 0.0000 | 1.0000 | 2K: 1/1, 4K: 1/1 | 基线 |
+| KV 缓存 | INT8 `g=64`（仅全局层） | 39 BF16 滑窗 + 13 INT8 全局 | 31.83–32.19 | 0.0006 | 0.9966 | 2K: 1/1, 4K: 1/1 | 通过（`top1=1.000`） |
+| KV 缓存 | INT4 `g=64`（仅全局层） | 39 BF16 滑窗 + 13 INT4 全局 | 31.44–31.75 | 0.0026 | 1.0056 | 2K: 1/1, **4K: 0/1** | 超出 2048 窗口漏召 |
+| 权重 | 4-bit 基线 | 14.59 GiB | 32.42 | 0.0000 | 1.0000 | — | 基线 |
+| 权重 | `uniform_3bit` | 11.66 GiB（416 层） | 35.74（+10.2%） | 0.2205 | 1.4132 | — | 拒收（`kl_delta > 0.05`） |
+| 权重 | `mixed_3_4` | 12.37 GiB（144 个 MLP 层） | 36.45（+12.4%） | 0.1086 | 1.1972 | — | 拒收（`kl_delta > 0.05`） |
+| 方向提取 | 因果+滑窗掩码隐藏态 | 52 层，`hidden=6656` | — | — | — | — | `max|dot|=0.0`，最低速度 L12 `0.064`，最高分离度 L16 `14.71` |
+
+说明：`mlx_lm` 当前不支持量化 `RotatingKVCache`，因此异构量化仅压缩 13 层随上下文无限增长的全局 `KVCache`，保留 39 层固定窗口环为 BF16。INT4 全局 KV 虽然短文 KL 仅 `0.0026`，但在 4K（超出 2048 滑窗）下丢掉了精确 nonce。两个 3-bit 权重方案虽然更快，但因 KL 与 PPL 超标被 `ZeroRegressionGate` 如实拒收；相比 `uniform_3bit`，`mixed_3_4` 将 KL 与 PPL 恶化幅度都减半。
+
+独立运行 `mf verify --dossier ... --model ...` 核对结果：safetensors 文件头精确匹配（`19,514,005,504` 字节、`28,994,154,496` 参数）、含 `5` 条 `live_measured` 试次、`47` 条 `offline_analytical` 试次、`0` 条伪装代理指标。在 RTX 5090 Lumenfold 服务上运行 `--endpoint --require-live` 同样通过（`math_ok=True`、确定性哈希 `a0dccbfdd7f3993f` 一致、`json_valid=True`、`loop=False`、`refused=False`、`needle=2/2`）。
 
 内置硬件配置（`src/modelforge/config.py`）：`rtx5090_sm120`、`rtx4090`、`a100_80g`、`b200_sxm`、`h100_sxm`、`m3_ultra_80c`、`m4_max_40c`、`mi300x`，也支持自定义 YAML、KernelForge `measured.md` 或 `calibration_report.json`。
 
@@ -109,6 +135,9 @@ src/modelforge/
 │   ├── signal_forge.py    # 对比残差流 SVD/PCA + 修正 Gram-Schmidt 方向向量
 │   ├── route_forge.py     # 低余弦速度层与动态 MoE top-k 阈值
 │   └── spec_forge.py      # 投机树宽与 MoE 专家扇出带宽权衡
+├── evaluators/
+│   ├── live_http.py       # OpenAI 兼容 HTTP A/B 评估器（对齐 top_logprobs KL/PPL/捞针）
+│   └── live_mlx.py        # Apple Silicon MLX 评估器（异构 KV、混合量化、带掩码方向提取）
 ├── judges/
 │   ├── eval_suite.py      # KL、困惑度、复读循环、捞针、拒答、JSON Schema、SSE 客户端
 │   ├── gate.py            # ZeroRegressionGate（区分离线代理与实机检查）

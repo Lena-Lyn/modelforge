@@ -221,6 +221,26 @@ def _render_dossier_pdf(
 
 
 def _cmd_quant(args: argparse.Namespace) -> int:
+    if args.live_mlx:
+        from modelforge.evaluators.live_mlx import (
+            evaluate_mlx_quant_plan,
+            merge_live_mlx_into_dossier,
+        )
+
+        texts = _parse_prompts(args.eval_texts)
+        kwargs: dict[str, Any] = {
+            "export_dir": args.export_dir,
+            "export_scheme": args.export_scheme,
+        }
+        if args.schemes:
+            kwargs["schemes"] = [s.strip() for s in args.schemes.split(",") if s.strip()]
+        if texts:
+            kwargs["eval_texts"] = texts
+        res = evaluate_mlx_quant_plan(args.model, **kwargs)
+        if args.merge_dossier:
+            merge_live_mlx_into_dossier(args.merge_dossier, "quant", res)
+        _dump_model_or_print(res, args.out)
+        return 0
     forensics = probe_safetensors_weights(
         args.model, max_shards=args.max_shards, sample_elems=args.sample_elems
     )
@@ -231,6 +251,44 @@ def _cmd_quant(args: argparse.Namespace) -> int:
 
 
 def _cmd_kv(args: argparse.Namespace) -> int:
+    if args.live_mlx:
+        from modelforge.evaluators.live_mlx import (
+            evaluate_mlx_kv_plan,
+            merge_live_mlx_into_dossier,
+        )
+
+        texts = _parse_prompts(args.eval_texts)
+        kwargs: dict[str, Any] = {"needle_ctx": args.needle_ctx}
+        if texts:
+            kwargs["eval_texts"] = texts
+        res = evaluate_mlx_kv_plan(args.model, **kwargs)
+        if args.merge_dossier:
+            merge_live_mlx_into_dossier(args.merge_dossier, "kv", res)
+        _dump_model_or_print(res, args.out)
+        return 0
+    if args.live_http:
+        from modelforge.evaluators.live_http import build_http_evaluator
+
+        if not (args.endpoint and args.endpoint_model and args.baseline_endpoint and args.baseline_model):
+            raise ValueError(
+                "--live-http requires --baseline-endpoint, --baseline-model, --endpoint, and --endpoint-model."
+            )
+        report = inspect_model(args.model, hardware=args.hardware)
+        activations = _load_activations_file(args.activations)
+        fn = _load_optional_attr("modelforge.forges.kv_forge", ("run_kv_forge",))
+        hw = _pick_primary_hw(report)
+        budget = args.kv_budget_gb if args.kv_budget_gb is not None else max(1.0, hw.wired_limit_gb * 0.25)
+        ev = build_http_evaluator(
+            baseline_url=args.baseline_endpoint,
+            baseline_model=args.baseline_model,
+            cand_url=args.endpoint,
+            cand_model=args.endpoint_model,
+            needle_ctx=args.needle_ctx,
+            api_key=args.api_key,
+        )
+        frontier = fn(report, activations, memory_ceiling_gb=budget, evaluator=ev)
+        _dump_model_or_print(frontier, args.out)
+        return 0
     report = inspect_model(args.model, hardware=args.hardware)
     activations = _load_activations_file(args.activations)
     frontier = _run_kv(report, activations, kv_budget_gb=args.kv_budget_gb)
@@ -239,12 +297,49 @@ def _cmd_kv(args: argparse.Namespace) -> int:
 
 
 def _cmd_signal(args: argparse.Namespace) -> int:
+    if args.live_mlx:
+        from modelforge.evaluators.live_mlx import (
+            extract_mlx_layer_metrics_and_steering,
+            merge_live_mlx_into_dossier,
+        )
+
+        if not (args.model and args.pos_prompts and args.neg_prompts):
+            raise ValueError("--live-mlx signal extraction requires --model, --pos-prompts, and --neg-prompts.")
+        pos = _parse_prompts(args.pos_prompts) or []
+        neg = _parse_prompts(args.neg_prompts) or []
+        res = extract_mlx_layer_metrics_and_steering(
+            args.model, pos, neg, export_npz=args.export_npz
+        )
+        if args.merge_dossier:
+            merge_live_mlx_into_dossier(args.merge_dossier, "signal", res)
+        _dump_model_or_print(res, args.out)
+        return 0
     frontier = _run_signal(args.pos_acts, args.neg_acts)
     _dump_model_or_print(frontier, args.out)
     return 0
 
 
 def _cmd_route(args: argparse.Namespace) -> int:
+    if args.live_http:
+        from modelforge.evaluators.live_http import build_http_evaluator
+
+        if not (args.endpoint and args.endpoint_model and args.baseline_endpoint and args.baseline_model):
+            raise ValueError(
+                "--live-http requires --baseline-endpoint, --baseline-model, --endpoint, and --endpoint-model."
+            )
+        report = inspect_model(args.model, hardware=args.hardware)
+        activations = _load_activations_file(args.activations)
+        fn = _load_optional_attr("modelforge.forges.route_forge", ("run_route_forge",))
+        ev = build_http_evaluator(
+            baseline_url=args.baseline_endpoint,
+            baseline_model=args.baseline_model,
+            cand_url=args.endpoint,
+            cand_model=args.endpoint_model,
+            api_key=args.api_key,
+        )
+        frontier = fn(report, activations, evaluator=ev)
+        _dump_model_or_print(frontier, args.out)
+        return 0
     report = inspect_model(args.model, hardware=args.hardware)
     activations = _load_activations_file(args.activations)
     frontier = _run_route(report, activations)
@@ -253,6 +348,25 @@ def _cmd_route(args: argparse.Namespace) -> int:
 
 
 def _cmd_spec(args: argparse.Namespace) -> int:
+    if args.live_http:
+        from modelforge.evaluators.live_http import build_http_evaluator
+
+        if not (args.endpoint and args.endpoint_model and args.baseline_endpoint and args.baseline_model):
+            raise ValueError(
+                "--live-http requires --baseline-endpoint, --baseline-model, --endpoint, and --endpoint-model."
+            )
+        report = inspect_model(args.model, hardware=args.hardware)
+        fn = _load_optional_attr("modelforge.forges.spec_forge", ("run_spec_forge",))
+        ev = build_http_evaluator(
+            baseline_url=args.baseline_endpoint,
+            baseline_model=args.baseline_model,
+            cand_url=args.endpoint,
+            cand_model=args.endpoint_model,
+            api_key=args.api_key,
+        )
+        frontier = fn(report, _pick_primary_hw(report), evaluator=ev)
+        _dump_model_or_print(frontier, args.out)
+        return 0
     report = inspect_model(args.model, hardware=args.hardware)
     frontier = _run_spec(report)
     _dump_model_or_print(frontier, args.out)
@@ -416,7 +530,7 @@ def _add_probe_args(p: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mf",
-        description="ModelForge: zero-GPU model anatomy, forensics, 5-pillar optimization, and PDF dossiers.",
+        description="ModelForge: CPU model anatomy, static quantization/KV/routing/speculation analysis, and PDF reports.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -443,35 +557,69 @@ def build_parser() -> argparse.ArgumentParser:
     p_probe.add_argument("--out", default=None, help="Output JSON path.")
     p_probe.set_defaults(func=_cmd_probe)
 
-    p_quant = sub.add_parser("quant", help="Run QuantForge mixed-precision optimization.")
+    p_quant = sub.add_parser("quant", help="Run mixed-precision quantization budget analysis or live MLX quantization.")
     _add_model_hw_args(p_quant)
     _add_probe_args(p_quant)
     p_quant.add_argument("--target-bpw", type=float, default=None, help="Target average bits per weight.")
     p_quant.add_argument("--memory-budget-gb", type=float, default=None, help="Memory ceiling in GiB.")
+    p_quant.add_argument("--live-mlx", action="store_true", help="Run real MLX quantization with exact logit KL/PPL/tok/s.")
+    p_quant.add_argument("--schemes", default=None, help="Comma-separated MLX quantization schemes (auto-detected if omitted).")
+    p_quant.add_argument("--merge-dossier", default=None, help="Optional dossier.json path to merge live_measured MLX trials.")
+    p_quant.add_argument("--eval-texts", default=None, help="Prompt/text string or newline-delimited file for live eval.")
+    p_quant.add_argument("--export-dir", default=None, help="Directory to save real quantized MLX checkpoint.")
+    p_quant.add_argument("--export-scheme", default=None, help="Quantization scheme to export (e.g. mixed_4_6_8).")
     p_quant.add_argument("--out", default=None, help="Output JSON path.")
     p_quant.set_defaults(func=_cmd_quant)
 
-    p_kv = sub.add_parser("kv", help="Run KVForge heterogeneous KV cache optimization.")
+    p_kv = sub.add_parser("kv", help="Run heterogeneous KV cache analysis or live MLX/HTTP evaluation.")
     _add_model_hw_args(p_kv)
     p_kv.add_argument("--activations", default=None, help="Path to ActivationForensics JSON.")
     p_kv.add_argument("--kv-budget-gb", type=float, default=None, help="KV memory budget in GiB.")
+    p_kv.add_argument("--live-mlx", action="store_true", help="Run real MLX BF16 vs INT8/INT4 KV cache KL/PPL/needle.")
+    p_kv.add_argument("--merge-dossier", default=None, help="Optional dossier.json path to merge live_measured MLX trials.")
+    p_kv.add_argument("--live-http", action="store_true", help="Measure real OpenAI-compatible HTTP endpoint A/B.")
+    p_kv.add_argument("--eval-texts", default=None, help="Text string or file for live KV KL/PPL eval.")
+    p_kv.add_argument("--needle-ctx", type=int, default=2048, help="Approximate tokens per live needle recall test.")
+    p_kv.add_argument("--baseline-endpoint", default=None, help="Baseline OpenAI-compatible URL for --live-http.")
+    p_kv.add_argument("--baseline-model", default=None, help="Baseline model ID for --live-http.")
+    p_kv.add_argument("--endpoint", default=None, help="Candidate OpenAI-compatible URL for --live-http.")
+    p_kv.add_argument("--endpoint-model", default=None, help="Candidate model ID for --live-http.")
+    p_kv.add_argument("--api-key", default=None, help="Optional bearer token for --live-http.")
     p_kv.add_argument("--out", default=None, help="Output JSON path.")
     p_kv.set_defaults(func=_cmd_kv)
 
-    p_signal = sub.add_parser("signal", help="Run SignalForge contrastive steering search.")
-    p_signal.add_argument("--pos-acts", required=True, help="Path to positive activations .npy [L, N, D].")
-    p_signal.add_argument("--neg-acts", required=True, help="Path to negative activations .npy [L, N, D].")
+    p_signal = sub.add_parser("signal", help="Run contrastive activation steering vector extraction.")
+    p_signal.add_argument("--pos-acts", default=None, help="Path to positive activations .npy [L, N, D].")
+    p_signal.add_argument("--neg-acts", default=None, help="Path to negative activations .npy [L, N, D].")
+    p_signal.add_argument("--live-mlx", action="store_true", help="Extract real per-layer hidden states and steering vectors via MLX.")
+    p_signal.add_argument("--merge-dossier", default=None, help="Optional dossier.json path to merge live_measured MLX trials.")
+    p_signal.add_argument("--model", default=None, help="Checkpoint path for --live-mlx steering extraction.")
+    p_signal.add_argument("--pos-prompts", default=None, help="Positive prompts string or file for --live-mlx.")
+    p_signal.add_argument("--neg-prompts", default=None, help="Negative prompts string or file for --live-mlx.")
+    p_signal.add_argument("--export-npz", default=None, help="Optional output .npz path for steering vectors.")
     p_signal.add_argument("--out", default=None, help="Output JSON path.")
     p_signal.set_defaults(func=_cmd_signal)
 
-    p_route = sub.add_parser("route", help="Run RouteForge redundancy and dynamic top-k analysis.")
+    p_route = sub.add_parser("route", help="Run MoE routing redundancy and dynamic top-k analysis.")
     _add_model_hw_args(p_route)
     p_route.add_argument("--activations", default=None, help="Path to ActivationForensics JSON.")
+    p_route.add_argument("--live-http", action="store_true", help="Measure real OpenAI-compatible HTTP endpoint A/B.")
+    p_route.add_argument("--baseline-endpoint", default=None, help="Baseline OpenAI-compatible URL for --live-http.")
+    p_route.add_argument("--baseline-model", default=None, help="Baseline model ID for --live-http.")
+    p_route.add_argument("--endpoint", default=None, help="Candidate OpenAI-compatible URL for --live-http.")
+    p_route.add_argument("--endpoint-model", default=None, help="Candidate model ID for --live-http.")
+    p_route.add_argument("--api-key", default=None, help="Optional bearer token for --live-http.")
     p_route.add_argument("--out", default=None, help="Output JSON path.")
     p_route.set_defaults(func=_cmd_route)
 
-    p_spec = sub.add_parser("spec", help="Run SpecForge speculative draft-width co-optimization.")
+    p_spec = sub.add_parser("spec", help="Run speculative decoding draft-width analysis.")
     _add_model_hw_args(p_spec)
+    p_spec.add_argument("--live-http", action="store_true", help="Measure real OpenAI-compatible HTTP endpoint A/B.")
+    p_spec.add_argument("--baseline-endpoint", default=None, help="Baseline OpenAI-compatible URL for --live-http.")
+    p_spec.add_argument("--baseline-model", default=None, help="Baseline model ID for --live-http.")
+    p_spec.add_argument("--endpoint", default=None, help="Candidate OpenAI-compatible URL for --live-http.")
+    p_spec.add_argument("--endpoint-model", default=None, help="Candidate model ID for --live-http.")
+    p_spec.add_argument("--api-key", default=None, help="Optional bearer token for --live-http.")
     p_spec.add_argument("--out", default=None, help="Output JSON path.")
     p_spec.set_defaults(func=_cmd_spec)
 

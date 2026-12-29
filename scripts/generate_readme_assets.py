@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
 import math
 import os
 import shutil
@@ -241,6 +242,129 @@ def _build_verification_workflow_svg() -> tuple[str, int, int]:
     return "\n".join(parts), w, h
 
 
+def _build_live_mlx_results_svg() -> tuple[str, int, int]:
+    """Plot real Apple M3 Ultra live MLX benchmark JSONs (KV, mixed 3/4-bit quant, cosine velocity)."""
+    data_dir = REPO_ROOT / "reports" / "local" / "muse_glimmer_15"
+    kv2k = json.loads((data_dir / "live_mlx_kv.json").read_text(encoding="utf-8"))
+    kv4k = json.loads((data_dir / "live_mlx_kv_4k.json").read_text(encoding="utf-8"))
+    qres = json.loads((data_dir / "live_mlx_quant.json").read_text(encoding="utf-8"))
+    sres = json.loads((data_dir / "live_mlx_signal.json").read_text(encoding="utf-8"))
+
+    w, h = 1120, 440
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" style="background:#ffffff;font-family:{FONT_SANS};">',
+        f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>',
+        '<text x="36" y="40" font-size="20" font-weight="700" fill="#0f172a">Live Apple M3 Ultra MLX Results (30B Hybrid SWA+Global Model, 52 Layers)</text>',
+        '<text x="36" y="62" font-size="12.2" fill="#475569">Measured via mf kv / mf quant / mf signal --live-mlx with mx.eval synchronization and strict ZeroRegressionGate.</text>',
+    ]
+
+    # Panel 1: Heterogeneous KV Cache (13 global layers quantized, 39 RotatingKVCache kept BF16)
+    p1x, p1y, p1w, p1h = 36, 98, 330, 278
+    parts.append(f'<text x="{p1x}" y="{p1y-12}" font-size="13" font-weight="700" fill="#0f172a">1. Global KV Quant (13 Global, 39 BF16 SWA)</text>')
+    parts.append(f'<rect x="{p1x}" y="{p1y}" width="{p1w}" height="{p1h}" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>')
+    kv4_map = {int(t["kv_bits"]): t for t in kv4k["trials"]}
+    kv_rows = [
+        ("BF16 (base)", 0.0, 1.0, 1.0, 1.0, kv2k["baseline"]["decode_tok_s"], "#64748b", "BASE"),
+    ]
+    for t in kv2k["trials"]:
+        b = int(t["kv_bits"])
+        hit4 = kv4_map.get(b, {}).get("needle_recall", 0.0)
+        ok = (float(t["kl_delta"]) <= 0.05) and (float(t["needle_recall"]) >= 0.95) and (float(hit4) >= 0.95)
+        kv_rows.append((
+            f"INT{b} g64",
+            float(t["kl_delta"]),
+            float(t["perplexity_ratio"]),
+            float(t["needle_recall"]),
+            float(hit4),
+            float(t["decode_tok_s"]),
+            "#0f766e" if ok else "#d97706",
+            "PASS" if ok else "4K MISS",
+        ))
+    for i, (lbl, kl, pplr, h2, h4, tps, col, badge) in enumerate(kv_rows):
+        ry = p1y + 20 + i * 82
+        parts.append(f'<rect x="{p1x+12}" y="{ry}" width="{p1w-24}" height="70" rx="6" fill="#ffffff" stroke="{col}" stroke-width="1.6"/>')
+        parts.append(f'<text x="{p1x+24}" y="{ry+22}" font-size="12.5" font-weight="700" fill="#0f172a">{_esc(lbl)}</text>')
+        parts.append(f'<rect x="{p1x+p1w-96}" y="{ry+9}" width="72" height="19" rx="4" fill="{col}"/>')
+        parts.append(f'<text x="{p1x+p1w-60}" y="{ry+22}" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">{_esc(badge)}</text>')
+        parts.append(f'<text x="{p1x+24}" y="{ry+43}" font-size="10.8" fill="#334155" font-family="{FONT_MONO}">KL={kl:.4f}  PPLx={pplr:.4f}  {tps:.1f} t/s</text>')
+        parts.append(f'<text x="{p1x+24}" y="{ry+60}" font-size="10.8" fill="#475569" font-family="{FONT_MONO}">2K needle={int(h2)}/1   4K needle={int(h4)}/1</text>')
+
+    # Panel 2: Weight Re-Quantization (4-bit base vs uniform_3bit vs mixed_3_4)
+    p2x, p2y, p2w, p2h = 388, 98, 330, 278
+    parts.append(f'<text x="{p2x}" y="{p2y-12}" font-size="13" font-weight="700" fill="#0f172a">2. Weight Quant (KL &amp; Gate vs 4-bit Base)</text>')
+    parts.append(f'<rect x="{p2x}" y="{p2y}" width="{p2w}" height="{p2h}" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>')
+    q_rows = [
+        ("4-bit base", 0.0, 1.0, float(qres["baseline"]["memory_gb"]), float(qres["baseline"]["decode_tok_s"]), "#64748b", "BASE"),
+    ]
+    for t in qres["trials"]:
+        q_rows.append((
+            str(t["scheme"]),
+            float(t["kl_delta"]),
+            float(t["perplexity_ratio"]),
+            float(t["memory_gb"]),
+            float(t["decode_tok_s"]),
+            "#dc2626" if float(t["kl_delta"]) > 0.05 else "#0f766e",
+            "REJECT" if float(t["kl_delta"]) > 0.05 else "PASS",
+        ))
+    max_kl = 0.25
+    for i, (lbl, kl, pplr, gb, tps, col, badge) in enumerate(q_rows):
+        ry = p2y + 20 + i * 82
+        parts.append(f'<rect x="{p2x+12}" y="{ry}" width="{p2w-24}" height="70" rx="6" fill="#ffffff" stroke="{col}" stroke-width="1.6"/>')
+        parts.append(f'<text x="{p2x+24}" y="{ry+22}" font-size="12" font-weight="700" fill="#0f172a">{_esc(lbl)}</text>')
+        parts.append(f'<rect x="{p2x+p2w-88}" y="{ry+9}" width="64" height="19" rx="4" fill="{col}"/>')
+        parts.append(f'<text x="{p2x+p2w-56}" y="{ry+22}" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">{_esc(badge)}</text>')
+        parts.append(f'<text x="{p2x+24}" y="{ry+42}" font-size="10.6" fill="#334155" font-family="{FONT_MONO}">{gb:.2f} GiB  {tps:.1f} t/s  PPLx={pplr:.3f}</text>')
+        bx, bw = p2x + 24, p2w - 128
+        parts.append(f'<rect x="{bx}" y="{ry+52}" width="{bw}" height="8" rx="4" fill="#e2e8f0"/>')
+        fill_w = min(bw, (kl / max_kl) * bw)
+        if fill_w > 0:
+            parts.append(f'<rect x="{bx}" y="{ry+52}" width="{fill_w:.1f}" height="8" rx="4" fill="{col}"/>')
+        gate_x = bx + (0.05 / max_kl) * bw
+        parts.append(f'<line x1="{gate_x:.1f}" y1="{ry+49}" x2="{gate_x:.1f}" y2="{ry+63}" stroke="#0f172a" stroke-width="1.5"/>')
+        parts.append(f'<text x="{bx+bw+8}" y="{ry+60}" font-size="10" fill="#334155" font-family="{FONT_MONO}">KL={kl:.3f}</text>')
+
+    # Panel 3: Masked Per-Layer Cosine Velocity & Separation Score (52 layers)
+    p3x, p3y, p3w, p3h = 740, 98, 344, 278
+    parts.append(f'<text x="{p3x}" y="{p3y-12}" font-size="13" font-weight="700" fill="#0f172a">3. Layer Cosine Velocity (Causal+SWA Mask)</text>')
+    parts.append(f'<rect x="{p3x}" y="{p3y}" width="{p3w}" height="{p3h}" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>')
+    vels = [float(v) for v in sres["layer_cosine_velocities"]]
+    seps = [float(v) for v in sres["separation_scores"]]
+    gx, gy, gw, gh = p3x + 38, p3y + 24, p3w - 58, p3h - 62
+    max_v = max(vels) * 1.1
+    def vx(idx: int, n: int) -> float:
+        return gx + (idx / max(n - 1, 1)) * gw
+    def vy(val: float, hi: float) -> float:
+        return gy + gh - (val / max(hi, 1e-6)) * gh
+    for tick in (0.0, 0.2, 0.4, 0.6, 0.8):
+        ty = vy(tick, max_v)
+        parts.append(f'<line x1="{gx}" y1="{ty:.1f}" x2="{gx+gw}" y2="{ty:.1f}" stroke="#e2e8f0" stroke-width="1"/>')
+        parts.append(f'<text x="{gx-6}" y="{ty+3:.1f}" text-anchor="end" font-size="9" fill="#64748b" font-family="{FONT_MONO}">{tick:.1f}</text>')
+    for tick in (0, 10, 20, 30, 40, 50):
+        tx = vx(tick, len(vels))
+        parts.append(f'<text x="{tx:.1f}" y="{gy+gh+14}" text-anchor="middle" font-size="9" fill="#64748b" font-family="{FONT_MONO}">L{tick}</text>')
+    vd = " ".join(f"{'M' if i==0 else 'L'} {vx(i, len(vels)):.1f} {vy(v, max_v):.1f}" for i, v in enumerate(vels))
+    parts.append(f'<path d="{vd}" fill="none" stroke="#1d4ed8" stroke-width="2.1"/>')
+    sd = " ".join(f"{'M' if i==0 else 'L'} {vx(i, len(seps)):.1f} {vy(s, max(seps)*1.12):.1f}" for i, s in enumerate(seps))
+    parts.append(f'<path d="{sd}" fill="none" stroke="#0f766e" stroke-width="1.6" stroke-dasharray="4 3"/>')
+    min_i = vels.index(min(vels))
+    parts.append(f'<circle cx="{vx(min_i, len(vels)):.1f}" cy="{vy(vels[min_i], max_v):.1f}" r="3.5" fill="#d97706"/>')
+    parts.append(f'<text x="{vx(min_i, len(vels))+6:.1f}" y="{vy(vels[min_i], max_v)+13:.1f}" font-size="9.5" font-weight="700" fill="#b45309" font-family="{FONT_MONO}">min L{min_i}={vels[min_i]:.3f}</text>')
+    peak_s = seps.index(max(seps))
+    parts.append(f'<circle cx="{vx(peak_s, len(seps)):.1f}" cy="{vy(seps[peak_s], max(seps)*1.12):.1f}" r="3.5" fill="#0f766e"/>')
+    parts.append(f'<text x="{vx(peak_s, len(seps))+6:.1f}" y="{vy(seps[peak_s], max(seps)*1.12)-4:.1f}" font-size="9.5" font-weight="700" fill="#0f766e" font-family="{FONT_MONO}">sep L{peak_s}={seps[peak_s]:.1f}</text>')
+    parts.append(f'<rect x="{gx+8}" y="{gy+4}" width="12" height="3" fill="#1d4ed8"/><text x="{gx+24}" y="{gy+9}" font-size="9.5" fill="#334155">1 - cos(h_l, h_l+1)</text>')
+    parts.append(f'<line x1="{gx+146}" y1="{gy+5.5}" x2="{gx+158}" y2="{gy+5.5}" stroke="#0f766e" stroke-width="1.8" stroke-dasharray="3 2"/><text x="{gx+163}" y="{gy+9}" font-size="9.5" fill="#334155">separation (norm.)</text>')
+    parts.append(f'<text x="{p3x+p3w/2}" y="{p3y+p3h-10}" text-anchor="middle" font-size="9.8" fill="#475569" font-family="{FONT_MONO}">Gram-Schmidt max|dot| = {float(sres["orthogonality_max_dot"]):.1e}</text>')
+
+    parts.append(
+        f'<text x="36" y="{h-18}" font-size="11" fill="#64748b">'
+        'Black vertical line in Panel 2 marks max_kl_delta = 0.05 gate. Both 3-bit candidates are honestly rejected despite +10.2% to +12.4% speed.'
+        '</text>'
+    )
+    parts.append("</svg>")
+    return "\n".join(parts), w, h
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate ModelForge README SVG/PNG figures.")
     parser.add_argument("--out-dir", type=Path, default=ASSETS_DIR)
@@ -251,6 +375,7 @@ def main() -> int:
         ("architecture", _build_architecture_svg),
         ("roofline_and_fanout", _build_roofline_and_fanout_svg),
         ("verification_workflow", _build_verification_workflow_svg),
+        ("live_mlx_results", _build_live_mlx_results_svg),
     ):
         svg_text, w, h = builder()
         svg_path = args.out_dir / f"{stem}.svg"

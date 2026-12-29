@@ -1,7 +1,7 @@
 [project]
 name = "modelforge"
 version = "0.1.0"
-description = "Autonomous post-training model anatomy, forensics, 5-pillar optimization, and manual-grade PDF dossier factory."
+description = "Model architecture inspection, quantization/KV/routing/speculation analysis, live verification, and technical PDF reports."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
